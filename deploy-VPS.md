@@ -431,6 +431,22 @@ Health shows on the Email Inbox page (last checked, last error) and in
 Django admin → Lead mail sync states. A Google "Security alert" mail
 after the first login from the VPS IP is expected.
 
+## 15a. Lead ownership follows the lead's campus (release 2026-11-30)
+
+A lead may only be held by a counsellor of its own campus. Repeat
+enquiries no longer follow the root lead's counsellor to another campus;
+they rotate at the new campus or stay unassigned. Leads that already
+sit with someone outside their campus's counsellor list (the Leads list
+showed them as "… (not a counsellor at this campus)") are cleared once:
+
+```bash
+cd /var/www/jd-erp
+sudo -u www-data venv/bin/python manage.py release_misassigned_leads --dry-run   # list first
+sudo -u www-data venv/bin/python manage.py release_misassigned_leads             # unassign + history note
+```
+
+No migration. Safe to re-run; `--campus COK` limits it to one campus.
+
 ## 14. Seeding employees (one-time, campus-wise)
 
 The legacy Employee Master exports (Bengaluru, Goa, Hyderabad,
@@ -453,6 +469,43 @@ HR can fix those in HR → Employees. Campuses HYD / BZA / COK are
 created if missing.
 
 ---
+
+## 15c. Follow-up Report under Leads (release 2026-11-30)
+
+Port of the legacy `leads/followupreport.php`. New page Leads →
+Follow-up Report, gated on the NEW key `leads.followup.report` (rows
+inside are scoped like All Leads). No migration.
+
+```bash
+cd /var/www/jd-erp
+sudo -u www-data venv/bin/python manage.py migrate_permissions --dry-run
+sudo -u www-data venv/bin/python manage.py migrate_permissions      # seeds leads.followup.report
+```
+
+Then grant `leads.followup.report` to the counsellor / admissions roles
+from Admin → Roles — it starts unassigned. Holders also get the
+"you have N leads to follow up today" banner on the Dashboard.
+
+## 15b. Faculty Feedback replaces Self Appraisal (release 2026-11-30)
+
+Client: "Faculty Feedback is not self-appraisal — it is given by the
+HOD to the faculty and the audit team can see the report." Same form
+fields, new author. Faculty never see feedback about themselves.
+
+```bash
+cd /var/www/jd-erp
+sudo -u www-data venv/bin/python manage.py migrate      # audit_reports.0010 (table rename + given_by), roles.0007 (keys)
+sudo -u www-data venv/bin/python manage.py migrate_permissions --dry-run
+sudo -u www-data venv/bin/python manage.py migrate_permissions
+```
+
+`roles.0007` moves `audit.self_appraisal.view_all / review / edit_any /
+delete_any` onto the matching `audit.faculty_feedback.*` keys (audit
+roles keep access) and deletes the old `submit` / `view_own` keys, which
+takes self-appraisal off every Faculty login. Then, from Admin → Roles,
+grant **HOD** the keys `audit.faculty_feedback.submit` and
+`audit.faculty_feedback.view_own` — nothing grants them automatically.
+Old self-appraisal rows survive with a blank "Given by".
 
 ## 16. Security hardening (2026-11-27 pass)
 

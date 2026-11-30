@@ -9,7 +9,7 @@ from .views import (
     ChangePasswordView, CoursewareAttachmentViewView, CoursewareListView,
     CoursewareSubjectsView,
     DashboardView, DocumentRequestListCreateView,
-    FeedbackLinkView, FeedbackOptionsView,
+    FeedbackOptionsView,
     LeaveListCreateView, LeaveMentorsView, LessonListView, MeView,
     QualificationListCreateView, TestDetailView, TestListView,
     TestResultView, TestSubjectsView, TestSubmitView, TimetableView,
@@ -80,9 +80,6 @@ urlpatterns = [
     # Lessons (approved lesson plans for the student's batch)
     path("lessons/", LessonListView.as_view(), name="portal-lessons"),
 
-    # Feedback link
-    path("feedback-link/", FeedbackLinkView.as_view(),
-         name="portal-feedback-link"),
     path("feedback/options/", FeedbackOptionsView.as_view(),
          name="portal-feedback-options"),
 

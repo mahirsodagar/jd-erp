@@ -60,11 +60,10 @@ LATE_FEE_WORDING = {
 _DEFAULT_LATE_FEE = ("Delayed fee payments will incur penalties as per "
                      "institutional policy.")
 
-#: Fine for not wearing / producing the ID card, per instance. Both 2026
-#: documents carry the same figure.
-ID_CARD_FINE = 500
 #: Replacement fee for a lost ID card per institute code. Both 2026
 #: documents say Rs.1000 (the pre-2026 JD Institute figure was Rs.500).
+#: The receipt line is the short one from the client's receipt template
+#: (2026-11-30); the per-instance fine is stated in the signed terms only.
 ID_CARD_REPLACEMENT_FEE = {"JDIFT": 1000, "JDSD": 1000}
 _DEFAULT_ID_CARD_FEE = 1000
 
@@ -73,13 +72,9 @@ def _late_fee_line(wording: str) -> tuple:
     return ("li", "Late Payments:", wording)
 
 
-def _id_card_line(fee: int, fine: int = ID_CARD_FINE) -> tuple:
+def _id_card_line(fee: int) -> tuple:
     return ("li", "ID Cards:",
-            "Mandatory at all times on campus, including class hours, "
-            "breaks, visits, examinations and institute events. Failure to "
-            f"wear or produce the card attracts a fine of Rs.{fine} per "
-            f"instance. Replacement of a lost card: Rs.{fee}. Cards are "
-            "non-transferable; misuse is treated as serious misconduct.")
+            f"Mandatory at all times. Replacement fee: Rs.{fee}.")
 
 
 _LATE_FEE_LINE = _late_fee_line(_DEFAULT_LATE_FEE)

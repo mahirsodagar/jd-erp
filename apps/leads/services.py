@@ -110,6 +110,52 @@ def assign_via_round_robin(campus):
         return chosen
 
 
+def release_misassigned_leads(*, campus=None, dry_run=False) -> list[Lead]:
+    """Unassign every lead whose owner is not an eligible counsellor at
+    the lead's own campus.
+
+    Catches leads that slipped past the campus rule — duplicates that
+    followed a root owner to another campus before 2026-11-30, imports
+    from the legacy system, counsellors moved to another campus in HR or
+    removed from the Counsellors page. Returns the leads it released
+    (or would release, with `dry_run`). Each release is noted on the
+    lead's history so the hand-off is visible on the detail page.
+    """
+    from .models import Counsellor
+
+    qs = Lead.objects.filter(assign_to__isnull=False).select_related(
+        "assign_to", "campus",
+    )
+    if campus is not None:
+        qs = qs.filter(campus_id=_campus_id(campus))
+
+    # One pass over the counsellor list instead of a query per lead.
+    allowed: dict[int, set[int]] = {}
+    for c in eligible_counsellors():
+        allowed.setdefault(c.employee.campus_id, set()).add(
+            c.employee.user_account_id,
+        )
+
+    released = [
+        lead for lead in qs
+        if lead.assign_to_id not in allowed.get(lead.campus_id, set())
+    ]
+    if dry_run or not released:
+        return released
+
+    with transaction.atomic():
+        for lead in released:
+            who = lead.assign_to.username
+            lead.assign_to = None
+            lead.save(update_fields=["assign_to", "updated_at"])
+            LeadStatusHistory.objects.create(
+                lead=lead, old_status=lead.status, new_status=lead.status,
+                note=f"Unassigned — {who} is not a counsellor at "
+                     f"{lead.campus.name}.",
+            )
+    return released
+
+
 def normalize_phone(raw: str | None) -> str:
     """Return the last 10 digits of `raw`, stripping +91, country codes,
     spaces, dashes, parentheses. Empty string if nothing usable."""
@@ -200,15 +246,16 @@ def create_lead(*, data: dict, created_by=None, utm: dict | None = None) -> Lead
     next_seq = family_count + 1
 
     # Auto-assign to the original counsellor (overrides any incoming
-    # assign_to) so one person keeps the whole conversation — even when
-    # the repeat enquiry names a different campus; the conversation
-    # matters more than the campus rule here. Unless they can no longer
-    # take leads at all (paused on the Counsellors page, left, or lost
-    # their portal account). Then an explicit assign_to wins, and
+    # assign_to) so one person keeps the whole conversation. Unless they
+    # can no longer take leads at all (paused on the Counsellors page,
+    # left, or lost their portal account) — or the repeat enquiry names
+    # a different campus and they are not a counsellor there (2026-11-30:
+    # the campus rule wins; a lead must never sit with someone outside
+    # its campus's counsellor list). Then an explicit assign_to wins, and
     # failing that the lead goes round its campus rotation like a fresh
-    # one.
+    # one — which leaves it unassigned when that campus has nobody.
     owner = root.assign_to
-    if owner is not None and not can_take_leads(owner):
+    if owner is not None and not can_take_leads(owner, data.get("campus")):
         owner = None
     data["assign_to"] = (
         owner or data.get("assign_to")

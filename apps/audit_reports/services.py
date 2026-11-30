@@ -89,9 +89,11 @@ def faculty_daily_computed(*, faculty, start: date, end: date) -> dict:
 
 # --- Live faculty tracking -----------------------------------------
 
-def live_faculty_tracking(*, on_date: date | None = None) -> list[dict]:
+def live_faculty_tracking(*, on_date: date | None = None, campus=None,
+                          employee=None) -> list[dict]:
     """For every active faculty, today's load + attendance status +
-    daily-report submission flag."""
+    daily-report submission flag. `campus` / `employee` (ids) narrow the
+    list — the dashboard's filters (2026-11-30)."""
     from apps.academics.models import Attendance, ScheduleSlot
     from apps.employees.models import Employee
     from .models import FacultyDailyReport
@@ -99,7 +101,11 @@ def live_faculty_tracking(*, on_date: date | None = None) -> list[dict]:
     on_date = on_date or timezone.now().date()
     faculty_qs = Employee.objects.filter(
         status=0, is_deleted=False,  # 0 = ACTIVE per Employee.Status
-    ).order_by("emp_code")
+    ).select_related("campus").order_by("emp_code")
+    if campus:
+        faculty_qs = faculty_qs.filter(campus_id=campus)
+    if employee:
+        faculty_qs = faculty_qs.filter(pk=employee)
 
     rows = []
     for emp in faculty_qs:
@@ -119,6 +125,7 @@ def live_faculty_tracking(*, on_date: date | None = None) -> list[dict]:
             "emp_code": emp.emp_code,
             "name": emp.full_name,
             "campus": emp.campus.name if emp.campus_id else None,
+            "campus_id": emp.campus_id,
             "slots_today": len(slots),
             "attendance_marked": attendance_marked,
             "attendance_frozen": attendance_frozen,

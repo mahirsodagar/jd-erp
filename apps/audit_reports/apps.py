@@ -11,11 +11,11 @@ class AuditReportsConfig(AppConfig):
         from .models import (
             AdminDailyReport, BatchMentorReport, ComplianceFlag,
             CourseEndReport, DailyReportAccess, FacultyDailyReport,
-            FacultySelfAppraisal, StudentFeedback,
+            FacultyFeedback, StudentFeedback,
         )
         for m in (
             FacultyDailyReport, AdminDailyReport, CourseEndReport,
-            BatchMentorReport, StudentFeedback, FacultySelfAppraisal,
+            BatchMentorReport, StudentFeedback, FacultyFeedback,
             ComplianceFlag, DailyReportAccess,
         ):
             auditlog.register(m)

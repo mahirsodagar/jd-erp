@@ -738,6 +738,22 @@ class FeeTemplateDetailView(_DetailBase):
 
 # --- Lead Source --------------------------------------------------------
 
+class LeadSourceOptionsView(APIView):
+    """Active lead sources for pickers on pages whose users hold no
+    `master.source` key — the Leads list "Source" filter (2026-11-30).
+    Id / name only."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        u = request.user
+        if getattr(u, "student", None) is not None and not u.is_superuser:
+            return Response({"detail": "Permission denied."},
+                            status=status.HTTP_403_FORBIDDEN)
+        qs = LeadSource.objects.filter(is_active=True).order_by("sort_order", "name")
+        return Response([{"id": s.id, "name": s.name} for s in qs])
+
+
 class LeadSourceListCreateView(APIView):
     permission_classes = [IsAuthenticated, HasPerm]
     perm_base = "master.source"

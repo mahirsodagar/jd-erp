@@ -13,7 +13,7 @@ from rest_framework.test import APIClient
 from apps.academics.tests_electives import make_faculty
 from apps.admissions.models import Student
 from apps.audit_reports.models import (
-    CourseEndReport, FacultySelfAppraisal, StudentFeedback, ZeroHourReport,
+    CourseEndReport, FacultyFeedback, StudentFeedback, ZeroHourReport,
 )
 from apps.master.models import (
     AcademicYear, Batch, Campus, Institute, Program, Subject,
@@ -60,10 +60,10 @@ class ReportCsvTests(TestCase):
                 type="MIDWAY", rating_overall=overall, rating_clarity=4,
                 rating_engagement=4, rating_responsiveness=4, what_worked=worked)
 
-        FacultySelfAppraisal.objects.create(
+        FacultyFeedback.objects.create(
             faculty=cls.fac1, year=2026, quarter=2, achievements="Ran a workshop",
             green_flags="Mentoring", red_flags="")
-        FacultySelfAppraisal.objects.create(
+        FacultyFeedback.objects.create(
             faculty=cls.fac2, year=2025, quarter=4, achievements="Old")
 
         cls.batch = batch
@@ -150,13 +150,13 @@ class ReportCsvTests(TestCase):
     def test_faculty_feedback_csv(self):
         c = APIClient()
         c.force_authenticate(self.admin)
-        r = c.get(reverse("self-appraisal-list-create"), {"output": "csv"})
+        r = c.get(reverse("faculty-feedback-list-create"), {"output": "csv"})
         self.assertEqual(r.status_code, 200)
         self.assertIn('filename="Faculty_Feedback.csv"', r["Content-Disposition"])
         rows = _rows(r)
-        self.assertEqual(rows[0][:4], ["Emp Code", "Faculty", "Year", "Quarter"])
+        self.assertEqual(rows[0][:5], ["Emp Code", "Faculty", "Given by", "Year", "Quarter"])
         self.assertEqual([row[0] for row in rows[1:]], ["E1", "E2"])  # newest year first
-        self.assertEqual(rows[1][2:5], ["2026", "Q2 (Jul-Sep)", "Ran a workshop"])
-        self.assertEqual(rows[1][7], "Mentoring")
-        r = c.get(reverse("self-appraisal-list-create"), {"output": "csv", "year": 2025})
+        self.assertEqual(rows[1][3:6], ["2026", "Q2 (Jul-Sep)", "Ran a workshop"])
+        self.assertEqual(rows[1][8], "Mentoring")
+        r = c.get(reverse("faculty-feedback-list-create"), {"output": "csv", "year": 2025})
         self.assertEqual([row[0] for row in _rows(r)[1:]], ["E2"])

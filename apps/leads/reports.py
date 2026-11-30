@@ -396,3 +396,118 @@ class SummaryView(_ReportBase):
             "overdue_hot": overdue,
             "conversion_rate": round((enrolled / total) * 100, 2) if total else 0.0,
         })
+
+
+# --- Lead User Report (legacy reports.php → "Lead User Reports" tab) ---
+#
+# 2026-11-30: one row per follow-up logged in the period, filtered by the
+# counsellor who logged it, the call outcome and the lead's source.
+# Same key as the counsellor leaderboard — it is a per-counsellor
+# activity view.
+
+class LeadUserReportView(_ReportBase):
+    required_perm = "leads.report.leaderboard"
+
+    def get(self, request):
+        if (resp := self._check(request)) is not None:
+            return resp
+        start, end, _ = self.window
+        p = request.query_params
+
+        qs = (LeadFollowup.objects
+              .filter(created_at__gte=start, created_at__lt=end)
+              .select_related("lead", "lead__campus", "lead__program",
+                              "lead__source", "created_by")
+              .order_by("-created_at"))
+        if v := p.get("counsellor"):
+            qs = qs.filter(created_by_id=v)
+        if v := p.get("outcome"):
+            qs = qs.filter(outcome_category=v.upper())
+        if v := p.get("source"):
+            qs = qs.filter(lead__source_id=v)
+
+        def row(f):
+            lead = f.lead
+            return {
+                "id": f.id,
+                "lead": lead.id,
+                "lead_created_at": lead.created_at,
+                "lead_name": lead.name,
+                "email": lead.email,
+                "phone": lead.phone,
+                "program_name": lead.program.name if lead.program_id else "",
+                "campus_name": lead.campus.name if lead.campus_id else "",
+                "source_name": lead.source.name if lead.source_id else "",
+                "followup_type": f.followup_type,
+                "followup_at": f.created_at,
+                "notes": f.notes,
+                "next_followup_date": f.next_followup_date,
+                "outcome_category": f.outcome_category,
+                "outcome_disposition": f.outcome_disposition,
+                "created_by_name": (
+                    f.created_by.full_name or f.created_by.username
+                ) if f.created_by_id else "",
+            }
+
+        from apps.common.csv_export import csv_response, fmt_date, wants_csv
+        if wants_csv(request):
+            def rows():
+                for f in qs.iterator(chunk_size=500):
+                    r = row(f)
+                    yield [
+                        r["lead"], fmt_date(r["lead_created_at"]), r["lead_name"],
+                        r["email"], r["phone"], r["program_name"], r["campus_name"],
+                        r["source_name"], fmt_date(r["followup_at"]), r["notes"],
+                        fmt_date(r["next_followup_date"]), r["outcome_category"],
+                        r["outcome_disposition"], r["created_by_name"],
+                    ]
+            return csv_response("Lead User Report.csv", [
+                "Lead ID", "Lead Created", "Name", "Email", "Phone", "Program",
+                "Campus", "Source", "Followup Date", "Remarks",
+                "Next Followup Date", "Feedback", "Disposition", "Created By",
+            ], rows())
+        return Response({**self._meta(self.window),
+                         "rows": [row(f) for f in qs[:2000]]})
+
+
+# --- Feedback Report (legacy reports.php → "Feedback Reports" tab) ----
+#
+# 2026-11-30: how many follow-ups logged in the period carried each call
+# outcome, broken down by disposition, optionally for one lead source.
+# The legacy page counted by `lead_feedback_master` name; here the
+# equivalent is outcome category + disposition. Same key as the other
+# quality reports (lost leads / duplicates).
+
+class FeedbackReportView(_ReportBase):
+    required_perm = "leads.report.quality"
+
+    def get(self, request):
+        if (resp := self._check(request)) is not None:
+            return resp
+        start, end, _ = self.window
+        qs = LeadFollowup.objects.filter(
+            created_at__gte=start, created_at__lt=end,
+        ).exclude(outcome_category="")
+        if v := request.query_params.get("source"):
+            qs = qs.filter(lead__source_id=v)
+
+        labels = dict(LeadFollowup.Outcome.choices)
+        grouped = (qs.values("outcome_category", "outcome_disposition")
+                     .annotate(count=Count("id"))
+                     .order_by("outcome_category", "-count"))
+        by_category: dict[str, dict] = {}
+        for g in grouped:
+            cat = g["outcome_category"]
+            bucket = by_category.setdefault(cat, {
+                "category": cat, "label": labels.get(cat, cat),
+                "count": 0, "dispositions": [],
+            })
+            bucket["count"] += g["count"]
+            bucket["dispositions"].append({
+                "disposition": g["outcome_disposition"] or "(none)",
+                "count": g["count"],
+            })
+        rows = sorted(by_category.values(), key=lambda r: -r["count"])
+        return Response({**self._meta(self.window),
+                         "total": sum(r["count"] for r in rows),
+                         "rows": rows})

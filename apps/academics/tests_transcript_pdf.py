@@ -260,6 +260,76 @@ class TranscriptPdfTests(TestCase):
         r = c.get(reverse("transcript-student-pdf", args=[self.student.pk]))
         self.assertEqual(r.status_code, 404)
 
+    # --- per-document keys + campus scope (2026-11-30) -------------------
+
+    def _staff(self, *keys, campus=None):
+        """A user holding exactly `keys` through one role, attached to
+        `campus` (the student's own campus by default)."""
+        from apps.roles.models import Permission, Role
+
+        n = get_user_model().objects.count()
+        user = get_user_model().objects.create_user(
+            username=f"staff{n}", password="x", email=f"s{n}@example.com",
+        )
+        role = Role.objects.create(name=f"role{n}")
+        for key in keys:
+            perm, _ = Permission.objects.get_or_create(
+                key=key, defaults={"label": key, "module": "academics"},
+            )
+            role.permissions.add(perm)
+        role.users.add(user)
+        user.campuses.add(campus or self.student.campus)
+        return user
+
+    def test_each_document_has_its_own_key(self):
+        c = APIClient()
+        screen = reverse("transcript-student", args=[self.student.pk])
+        pdf = reverse("transcript-student-pdf", args=[self.student.pk])
+        card = reverse("marks-card-student-pdf", args=[self.student.pk])
+
+        # The on-screen key alone issues no paper.
+        c.force_authenticate(self._staff("academics.transcript.view_any"))
+        self.assertEqual(c.get(screen).status_code, 200)
+        self.assertEqual(c.get(pdf).status_code, 404)
+        self.assertEqual(c.get(card).status_code, 404)
+
+        # Transcript download does not include the marks card, or the page.
+        c.force_authenticate(self._staff("academics.transcript.download"))
+        self.assertEqual(c.get(screen).status_code, 404)
+        self.assertEqual(c.get(pdf).status_code, 200)
+        self.assertEqual(c.get(card).status_code, 404)
+
+        c.force_authenticate(self._staff("academics.marks_card.download"))
+        self.assertEqual(c.get(pdf).status_code, 404)
+        self.assertEqual(c.get(card).status_code, 200)
+
+    def test_documents_are_scoped_to_the_callers_campuses(self):
+        other = Campus.objects.create(name="Goa", code="GOA", city="Panaji")
+        c = APIClient()
+        for name, key in (
+            ("transcript-student", "academics.transcript.view_any"),
+            ("transcript-student-pdf", "academics.transcript.download"),
+            ("marks-card-student-pdf", "academics.marks_card.download"),
+        ):
+            url = reverse(name, args=[self.student.pk])
+            c.force_authenticate(self._staff(key, campus=other))
+            self.assertEqual(c.get(url).status_code, 404, name)
+            c.force_authenticate(self._staff(
+                key, "academics.marks.view_all_campuses", campus=other,
+            ))
+            self.assertEqual(c.get(url).status_code, 200, name)
+
+    def test_student_still_reaches_their_own_documents(self):
+        self.student.user_account = self.outsider
+        self.student.save(update_fields=["user_account"])
+        c = APIClient()
+        c.force_authenticate(self.outsider)
+        for name in ("transcript-student", "transcript-student-pdf",
+                     "marks-card-student-pdf"):
+            self.assertEqual(
+                c.get(reverse(name, args=[self.student.pk])).status_code, 200, name,
+            )
+
     def test_me_endpoints_need_a_linked_student(self):
         c = APIClient()
         c.force_authenticate(self.outsider)

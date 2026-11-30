@@ -29,11 +29,14 @@ from .mail_views import (
     LeadMailRuleDetailView,
     LeadMailRuleListCreateView,
 )
+from .followup_report import FollowupReportView, FollowupsDueTodayView
 from .reports import (
     ConversionFunnelView,
     CounsellorLeaderboardView,
     CoursewiseRevenueView,
     DuplicateFrequencyView,
+    FeedbackReportView,
+    LeadUserReportView,
     LostLeadAnalysisView,
     SummaryView,
     TimePerStageView,
@@ -95,6 +98,13 @@ urlpatterns = [
     path("reports/coursewise-revenue/", CoursewiseRevenueView.as_view(), name="report-coursewise"),
     path("reports/duplicates/", DuplicateFrequencyView.as_view(), name="report-duplicates"),
     path("reports/summary/", SummaryView.as_view(), name="report-summary"),
+    # Legacy reports.php tabs "Lead User Reports" / "Feedback Reports"
+    path("reports/user-report/", LeadUserReportView.as_view(), name="report-user"),
+    path("reports/feedback/", FeedbackReportView.as_view(), name="report-feedback"),
+    # Follow-up Report (legacy followupreport.php), 2026-11-30
+    path("reports/followups/", FollowupReportView.as_view(), name="report-followups"),
+    path("reports/followups/due-today/", FollowupsDueTodayView.as_view(),
+         name="report-followups-due-today"),
 
     # Entrance Exams — authoring, mapping, attempts, review.
     path("exams/", ExamListCreateView.as_view(), name="exam-list-create"),

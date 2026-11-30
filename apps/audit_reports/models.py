@@ -342,11 +342,17 @@ class StudentFeedback(models.Model):
         ]
 
 
-# --- 6. Faculty self-appraisal --------------------------------------
+# --- 6. Faculty feedback (HOD → faculty) -----------------------------
 
-class FacultySelfAppraisal(models.Model):
-    """Quarterly self-appraisal — the auditor uses this for yearly
-    appraisal aggregation."""
+class FacultyFeedback(models.Model):
+    """Quarterly feedback an HOD gives on a faculty member (2026-11-30,
+    client: "Faculty Feedback is not self-appraisal"). The audit team
+    reads it and adds auditor remarks; the faculty member never sees it.
+
+    Was `FacultySelfAppraisal` (faculty wrote about themselves) — same
+    text fields, different author. `given_by` is the HOD's employee row;
+    null on rows that predate the change or were filed by a superuser
+    with no employee record."""
 
     class Quarter(models.IntegerChoices):
         Q1 = 1, "Q1 (Apr-Jun)"
@@ -356,7 +362,12 @@ class FacultySelfAppraisal(models.Model):
 
     faculty = models.ForeignKey(
         "employees.Employee", on_delete=models.PROTECT,
-        related_name="self_appraisals",
+        related_name="faculty_feedback_received",
+    )
+    given_by = models.ForeignKey(
+        "employees.Employee", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="faculty_feedback_given",
+        help_text="The HOD who gave this feedback.",
     )
     year = models.PositiveSmallIntegerField()
     quarter = models.PositiveSmallIntegerField(choices=Quarter.choices)
@@ -378,22 +389,22 @@ class FacultySelfAppraisal(models.Model):
     auditor_reviewed_at = models.DateTimeField(null=True, blank=True)
     auditor_reviewed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True,
-        on_delete=models.SET_NULL, related_name="self_appraisals_reviewed",
+        on_delete=models.SET_NULL, related_name="faculty_feedback_reviewed",
     )
 
     submitted_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True,
-        on_delete=models.SET_NULL, related_name="self_appraisals_submitted",
+        on_delete=models.SET_NULL, related_name="faculty_feedback_submitted",
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ("-year", "-quarter")
-        unique_together = (("faculty", "year", "quarter"),)
+        unique_together = (("faculty", "year", "quarter", "given_by"),)
 
     def __str__(self):
-        return f"{self.faculty_id} {self.year} Q{self.quarter}"
+        return f"{self.faculty_id} {self.year} Q{self.quarter} by {self.given_by_id}"
 
 
 # --- 7. Compliance flag (generic anomaly tracker) -------------------

@@ -197,9 +197,145 @@ def _policy_bullet(pdf: FPDF, lead: str, rest: str, *, indent: float) -> None:
                    new_x="LMARGIN", new_y="NEXT")
 
 
+def bullet_dot(pdf: FPDF, cx: float, cy: float, radius: float = 0.51) -> None:
+    """A filled dot centred on (cx, cy) — the bullet glyph of the JD
+    School of Design stationery, drawn because Helvetica has no U+2022."""
+    pdf.set_fill_color(0, 0, 0)
+    pdf.ellipse(cx - radius, cy - radius, radius * 2, radius * 2, style="F")
+
+
+def draw_rich_line(pdf: FPDF, segments: list[tuple[str, str]], *,
+                   x: float, y: float, max_w: float, size: float,
+                   line_h: float, family: str = SANS) -> float:
+    """Inline-styled text — `[(text, style), ...]` with style "" or "B" —
+    word-wrapped inside `max_w` from (x, y). Returns the y below the last
+    line. Built-in fonts only, so the text goes through `safe()`."""
+    pdf.set_text_color(0, 0, 0)
+    words: list[tuple[str, str, float]] = []
+    for text, style in segments:
+        pdf.set_font(family, style, size)
+        for word in safe(text).split():
+            words.append((word, style, pdf.get_string_width(word)))
+    pdf.set_font(family, "", size)
+    space_w = pdf.get_string_width(" ")
+    cell_h = size * 0.441  # 1.25 em in mm
+
+    lines: list[list[tuple[str, str, float]]] = [[]]
+    cur_w = 0.0
+    for word in words:
+        needed = word[2] if not lines[-1] else space_w + word[2]
+        if lines[-1] and cur_w + needed > max_w:
+            lines.append([word])
+            cur_w = word[2]
+        else:
+            lines[-1].append(word)
+            cur_w += needed
+
+    for line in lines:
+        cur_x = x
+        for i, (text, style, w) in enumerate(line):
+            if i:
+                cur_x += space_w
+            pdf.set_font(family, style, size)
+            pdf.set_xy(cur_x, y)
+            pdf.cell(w, cell_h, text)
+            cur_x += w
+        y += line_h
+    return y
+
+
+#: JD School of Design policy page: left margin, bullet / text x for the
+#: two levels, right text limit and line step — all measured off the
+#: client's 2026 receipt (converted from points).
+_SD_P2_LEFT = 13.25
+_SD_P2_BULLET = 21.17
+_SD_P2_TEXT = 23.81
+_SD_P2_SUB_BULLET = 31.75
+_SD_P2_SUB_TEXT = 34.40
+_SD_P2_RIGHT = 196.77
+_SD_P2_BOX_W = 183.55
+_SD_P2_STEP = 4.38
+_SD_P2_TITLE_Y = 19.77
+
+
+def _draw_policy_blocks_sd(pdf: FPDF, blocks: list[tuple]) -> float:
+    """The policy page as the JD School of Design prints it: Times
+    headings, dot bullets with the lead-in in bold, a shaded Note strip.
+    Returns the y below the last block."""
+    y = _SD_P2_TITLE_Y
+    prev = ""
+    for block in blocks:
+        kind, args = block[0], block[1:]
+        if kind == "h1":
+            pdf.set_font(SERIF, "B", 10.56)
+            pdf.set_xy(0, y)
+            pdf.cell(PAGE_W, 4.6, safe(args[0]), align="C")
+            y += 11.55
+        elif kind == "sub":
+            y -= 6.0
+            pdf.set_font(SANS, "", 7.56)
+            pdf.set_text_color(84, 84, 84)
+            pdf.set_xy(0, y)
+            pdf.cell(PAGE_W, 3.5, safe(args[0]), align="C")
+            pdf.set_text_color(0, 0, 0)
+            y += 6.0
+        elif kind == "h2":
+            if prev in ("li", "li2"):
+                y += 2.33
+            elif prev == "note":
+                y += 3.17
+            pdf.set_font(SERIF, "B", 9)
+            pdf.set_xy(_SD_P2_LEFT, y)
+            pdf.cell(_SD_P2_RIGHT - _SD_P2_LEFT, 3.9, safe(args[0]))
+            y += 5.37
+        elif kind == "h3":
+            if prev in ("li", "li2"):
+                y += 0.78
+            pdf.set_font(SERIF, "B", 8.04)
+            pdf.set_xy(_SD_P2_LEFT, y)
+            pdf.cell(_SD_P2_RIGHT - _SD_P2_LEFT, 3.7, safe(args[0]))
+            y += 5.32
+        elif kind == "p":
+            pdf.set_font(SANS, "", 9)
+            pdf.set_xy(_SD_P2_LEFT, y)
+            pdf.cell(_SD_P2_RIGHT - _SD_P2_LEFT, 3.9, safe(args[0]))
+            y += 5.77
+        elif kind == "note":
+            lead, rest = args
+            y += 0.53
+            box_h = 5.62
+            pdf.set_fill_color(248, 248, 248)
+            pdf.rect(_SD_P2_LEFT, y, _SD_P2_BOX_W, box_h, style="F")
+            pdf.set_fill_color(204, 204, 204)
+            pdf.rect(_SD_P2_LEFT, y, 0.53, box_h, style="F")
+            draw_rich_line(
+                pdf, [(lead + " ", "B"), (rest, "")],
+                x=_SD_P2_LEFT + 2.14, y=y + 1.27,
+                max_w=_SD_P2_BOX_W - 4.3, size=7.56, line_h=3.5,
+            )
+            y += box_h
+        elif kind in ("li", "li2"):
+            if kind == "li":
+                lead, rest = args
+                bx, tx = _SD_P2_BULLET, _SD_P2_TEXT
+            else:
+                lead, rest = "", args[0]
+                bx, tx = _SD_P2_SUB_BULLET, _SD_P2_SUB_TEXT
+                if prev == "li":
+                    y += 0.49
+            segments = ([(lead + " ", "B")] if lead else []) + [(rest, "")]
+            bullet_dot(pdf, bx, y + 1.75)
+            y = draw_rich_line(pdf, segments, x=tx, y=y,
+                               max_w=_SD_P2_RIGHT - tx, size=8.04,
+                               line_h=_SD_P2_STEP)
+        prev = kind
+    return y
+
+
 def draw_policy_page(pdf: FPDF, blocks: list[tuple], *,
                      signature: str | None = None,
-                     signatures: bool = True) -> None:
+                     signatures: bool = True,
+                     styled: bool = False) -> None:
     """Render a `program_policies` document on a fresh page, followed by
     the three signature boxes.
 
@@ -210,9 +346,23 @@ def draw_policy_page(pdf: FPDF, blocks: list[tuple], *,
     `signatures=False` omits the boxes altogether and closes the page
     with a rule instead — the fee receipt, which is issued, not signed.
 
+    `styled=True` draws the JD School of Design typography (dot bullets,
+    bold lead-ins, shaded note) at the measured positions of the client's
+    receipt; the wording is the same `blocks` either way.
+
     Block kinds are documented in `apps.common.program_policies`.
     """
     pdf.add_page()
+    if styled:
+        y = _draw_policy_blocks_sd(pdf, blocks) + 0.7
+        pdf.set_fill_color(204, 204, 204)
+        pdf.rect(_SD_P2_LEFT, y, _SD_P2_RIGHT - _SD_P2_LEFT, 0.26, style="F")
+        pdf.set_y(y + 3)
+        if not signatures:
+            return
+        pdf.ln(4)
+        _draw_signature_boxes(pdf, signature)
+        return
     for block in blocks:
         kind, args = block[0], block[1:]
         if kind == "h1":
@@ -256,6 +406,10 @@ def draw_policy_page(pdf: FPDF, blocks: list[tuple], *,
         return
 
     pdf.ln(4)
+    _draw_signature_boxes(pdf, signature)
+
+
+def _draw_signature_boxes(pdf: FPDF, signature: str | None) -> None:
     w = BODY_W / len(SIGNATORIES)
     pdf.set_font("Helvetica", "B", 8.5)
     for name in SIGNATORIES:

@@ -1,9 +1,7 @@
-"""Batch Report module — read endpoints (batch list + student roster)
-plus the two feedback-link mutations (edit link, toggle enable).
+"""Batch Report module — read endpoints (batch list + student roster).
 
 The batch list needs ``academics.batch_report.view``; the roster needs
-``academics.batch_report.view_roster``; the feedback-link mutation needs
-``academics.batch_report.edit_feedback``.
+``academics.batch_report.view_roster``.
 
 Two extra rules keep this report from being a side door around the
 Students module:
@@ -35,10 +33,6 @@ def _can_view(user) -> bool:
 
 def _can_view_roster(user) -> bool:
     return has_perm(user, "academics.batch_report.view_roster")
-
-
-def _can_edit(user) -> bool:
-    return user.is_superuser or has_perm(user, "academics.batch_report.edit_feedback")
 
 
 def _allowed_campus_ids(user):
@@ -107,39 +101,6 @@ class BatchRosterView(APIView):
             batch,
             include_sensitive=_can_view_sensitive(request.user),
         ))
-
-
-class BatchFeedbackView(APIView):
-    """PATCH — update ``feedback_link`` and/or ``feedback_link_enabled``
-    for one batch. Accepts either field; both optional."""
-
-    permission_classes = [IsAuthenticated]
-
-    def patch(self, request, pk):
-        if not _can_edit(request.user):
-            return _deny()
-        batch = _get_batch(pk)
-        if not _in_scope(request.user, batch):
-            raise Http404
-        data = request.data or {}
-        updated = []
-        if "feedback_link" in data:
-            batch.feedback_link = (data.get("feedback_link") or "").strip()
-            updated.append("feedback_link")
-        if "feedback_link_enabled" in data:
-            batch.feedback_link_enabled = bool(data.get("feedback_link_enabled"))
-            updated.append("feedback_link_enabled")
-        if not updated:
-            return Response(
-                {"detail": "Nothing to update."},
-                status=http.HTTP_400_BAD_REQUEST,
-            )
-        batch.save(update_fields=[*updated, "updated_at"])
-        return Response({
-            "batch_id": batch.id,
-            "feedback_link": batch.feedback_link,
-            "feedback_link_enabled": batch.feedback_link_enabled,
-        })
 
 
 class BatchPhotosView(APIView):

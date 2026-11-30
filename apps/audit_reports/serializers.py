@@ -6,7 +6,7 @@ from apps.roles.models import Role
 from .models import (
     AdminDailyReport, AuditAnswer, AuditForm, AuditFormField, AuditSubmission,
     BatchMentorReport, ComplianceFlag, CourseEndReport, DailyReportAccess,
-    FacultyDailyReport, FacultySelfAppraisal, StudentFeedback, ZeroHourReport,
+    FacultyDailyReport, FacultyFeedback, StudentFeedback, ZeroHourReport,
 )
 
 
@@ -257,14 +257,17 @@ class StudentFeedbackSerializer(serializers.ModelSerializer):
         ]
 
 
-class FacultySelfAppraisalSerializer(serializers.ModelSerializer):
+class FacultyFeedbackSerializer(serializers.ModelSerializer):
     faculty_name = serializers.CharField(source="faculty.full_name", read_only=True)
+    given_by_name = serializers.CharField(
+        source="given_by.full_name", read_only=True, default="")
 
     class Meta:
-        model = FacultySelfAppraisal
+        model = FacultyFeedback
         fields = [
             "id",
             "faculty", "faculty_name",
+            "given_by", "given_by_name",
             "year", "quarter",
             "achievements", "challenges", "plans",
             "green_flags", "red_flags",
@@ -272,13 +275,17 @@ class FacultySelfAppraisalSerializer(serializers.ModelSerializer):
             "submitted_by", "created_at", "updated_at",
         ]
         read_only_fields = [
-            "id", "faculty_name",
+            "id", "faculty_name", "given_by", "given_by_name",
             "auditor_remarks", "auditor_reviewed_at", "auditor_reviewed_by",
             "submitted_by", "created_at", "updated_at",
         ]
+        # The view checks the (faculty, year, quarter, author) rule itself
+        # so the message can name the quarter; keep DRF's generic unique
+        # validator out of the way.
+        validators = []
 
 
-class SelfAppraisalReviewSerializer(serializers.Serializer):
+class FacultyFeedbackReviewSerializer(serializers.Serializer):
     auditor_remarks = serializers.CharField(allow_blank=True, max_length=2000)
 
 

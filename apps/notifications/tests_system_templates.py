@@ -335,9 +335,25 @@ class ApiTests(TestCase):
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(r.data["sent_to"], "root@jd.test")
         self.assertEqual(mail.outbox[-1].subject, "[TEST] T Prepare orientation deck")
+        # The template's fixed file rides on the test mail like the real one.
+        self.assertEqual([a[0] for a in mail.outbox[-1].attachments], ["b.pdf"])
+        self.assertEqual(r.data["attachments"], ["b.pdf"])
 
         r = c.delete(url + f"{att_id}/")
         self.assertEqual(r.status_code, 204)
+
+    def test_handbook_test_send_attaches_the_pdf(self):
+        from django.core.files.base import ContentFile
+
+        self.jdift.handbook_pdf.save("hb.pdf", ContentFile(b"%PDF-1.4 hb"), save=True)
+        c = self._client(self.admin)
+        r = c.post(f"/api/comms/system-emails/admissions.handbook.email/test-send/?institute={self.jdift.id}",
+                   {}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        name, content, ctype = mail.outbox[-1].attachments[0]
+        self.assertEqual(name, "JDIFT_Student_Handbook.pdf")
+        self.assertEqual(content, b"%PDF-1.4 hb")
+        self.assertEqual(ctype, "application/pdf")
 
     def test_layout_endpoints(self):
         c = self._client(self.admin)

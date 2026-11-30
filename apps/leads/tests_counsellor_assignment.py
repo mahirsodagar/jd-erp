@@ -97,13 +97,51 @@ class CounsellorAssignmentTests(TestCase):
         lead = self._lead(email="g@e.com", phone="9900112299", campus=goa)
         self.assertIsNone(lead.assign_to)
 
-    def test_duplicate_keeps_root_owner_even_from_another_campus(self):
+    def test_duplicate_from_another_campus_goes_to_that_campus(self):
         goa = self._other_campus()
         owner = self._counsellor("C1")
-        self._counsellor("C2", campus=goa)
+        goa_c = self._counsellor("C2", campus=goa)
+        first = self._lead(email="a@e.com", phone="9900112233")
+        self.assertEqual(first.assign_to, owner)
+        dup = self._lead(email="a@e.com", phone="9900112233", campus=goa)
+        self.assertEqual(dup.duplicate_of, first)
+        self.assertEqual(dup.assign_to, goa_c)
+
+    def test_duplicate_from_campus_with_no_counsellor_is_unassigned(self):
+        goa = self._other_campus()
+        self._counsellor("C1")  # Bengaluru only
         first = self._lead(email="a@e.com", phone="9900112233")
         dup = self._lead(email="a@e.com", phone="9900112233", campus=goa)
-        self.assertEqual(dup.assign_to, owner)
+        self.assertEqual(dup.duplicate_of, first)
+        self.assertIsNone(dup.assign_to)
+
+    def test_release_misassigned_leads(self):
+        from apps.leads.models import LeadStatusHistory
+        from apps.leads.services import release_misassigned_leads
+
+        goa = self._other_campus()
+        owner = self._counsellor("C1")
+        ok = self._lead(email="a@e.com", phone="9900112233")
+        stray = self._lead(email="g@e.com", phone="9900112299", campus=goa)
+        Lead.objects.filter(pk=stray.pk).update(assign_to=owner)
+
+        self.assertEqual(
+            [l.pk for l in release_misassigned_leads(dry_run=True)], [stray.pk],
+        )
+        stray.refresh_from_db()
+        self.assertEqual(stray.assign_to, owner)
+
+        release_misassigned_leads()
+        stray.refresh_from_db()
+        ok.refresh_from_db()
+        self.assertIsNone(stray.assign_to)
+        self.assertEqual(ok.assign_to, owner)
+        self.assertTrue(
+            LeadStatusHistory.objects.filter(
+                lead=stray, note__startswith="Unassigned",
+            ).exists()
+        )
+        self.assertEqual(release_misassigned_leads(), [])
 
     def test_manual_assignment_must_match_the_leads_campus(self):
         from rest_framework.exceptions import ValidationError

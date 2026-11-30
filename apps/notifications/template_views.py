@@ -454,6 +454,34 @@ class SystemEmailPreviewView(APIView):
         })
 
 
+def _sample_trigger_attachments(key: str, institute) -> list:
+    """Stand-ins for the files a trigger attaches at send time.
+
+    Only the handbook has a file that exists independent of a record
+    (`Institute.handbook_pdf`); receipts, letters and application forms
+    are generated per student and are not simulated here.
+    """
+    if key != "admissions.handbook.email":
+        return []
+    from apps.master.models import Institute
+
+    candidates = [institute] if institute is not None else list(
+        Institute.objects.filter(is_active=True).order_by("id")
+    )
+    for inst in candidates:
+        pdf = getattr(inst, "handbook_pdf", None)
+        if not pdf:
+            continue
+        try:
+            with pdf.open("rb") as fh:
+                content = fh.read()
+        except (OSError, ValueError):
+            continue
+        from apps.admissions.services_handbook import _attachment_name
+        return [(_attachment_name(inst), content, "application/pdf")]
+    return []
+
+
 class SystemEmailTestSendView(APIView):
     """POST → send the (unsaved) template with sample values to the
     caller (or `to`). Logged in the dispatch log under the trigger key
@@ -482,11 +510,18 @@ class SystemEmailTestSendView(APIView):
         )
         from .email import send_email
         from .models import NotificationDispatchLog, NotificationTemplate
+        from .services import _template_attachments
+
+        # A test must look like the real mail: the template's fixed files
+        # go out, plus a stand-in for what the trigger attaches at send
+        # time where one can be produced without a real record.
+        attachments = _template_attachments(built.resolved)
+        attachments += _sample_trigger_attachments(key, institute)
 
         subject = f"[TEST] {built.subject}"
         ok, detail = send_email(
             recipient=to, subject=subject, body=built.html, is_html=True,
-            reply_to=built.resolved.reply_to or "",
+            reply_to=built.resolved.reply_to or "", attachments=attachments,
         )
         S = NotificationDispatchLog.Status
         NotificationDispatchLog.objects.create(
@@ -498,7 +533,8 @@ class SystemEmailTestSendView(APIView):
         if not ok:
             return Response({"detail": f"Send failed: {detail}"},
                             status=http.HTTP_502_BAD_GATEWAY)
-        return Response({"sent_to": to, "subject": subject})
+        return Response({"sent_to": to, "subject": subject,
+                         "attachments": [a[0] for a in attachments]})
 
 
 # --- attachments ------------------------------------------------------------

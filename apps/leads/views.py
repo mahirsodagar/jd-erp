@@ -32,7 +32,7 @@ from .serializers import (
     StatusHistorySerializer,
 )
 from .services import (
-    change_status, create_lead, eligible_counsellors, has_recent_outcome,
+    change_status, create_lead, eligible_counsellors,
 )
 from apps.common.filenames import content_disposition
 
@@ -58,6 +58,8 @@ class LeadListCreateView(APIView):
             qs = qs.filter(program_id=v)
         if v := params.get("assign_to"):
             qs = qs.filter(assign_to_id=v)
+        if params.get("unassigned") == "1":
+            qs = qs.filter(assign_to__isnull=True)
         if params.get("is_repeated") == "1":
             qs = qs.filter(is_repeated=True)
         if v := params.get("created_after"):
@@ -240,9 +242,11 @@ class LeadStatusView(APIView):
         lead = get_object_or_404(Lead, pk=pk)
         self.check_object_permissions(request, lead)
 
-        # F.4 guard — outcome must be logged before stage moves.
-        # Caller can either log a followup first, or pass the outcome
-        # inline as `outcome_category` + `outcome_disposition`.
+        # 2026-11-30 (client): status moves freely — from the per-row
+        # dropdown on the Leads list. The F.4 "outcome before stage"
+        # guard is gone; call outcomes are captured on follow-ups, where
+        # the outcome category is now mandatory. An inline outcome is
+        # still accepted so older clients keep working.
         outcome_cat = (request.data.get("outcome_category") or "").upper()
         outcome_disp = request.data.get("outcome_disposition") or ""
         if outcome_cat:
@@ -261,14 +265,6 @@ class LeadStatusView(APIView):
                 outcome_disposition=outcome_disp,
                 notes=request.data.get("note", ""),
                 created_by=request.user,
-            )
-        elif not has_recent_outcome(lead):
-            return Response(
-                {"detail": "Cannot change status without a logged outcome. "
-                           "Log a follow-up with outcome_category first, or "
-                           "pass `outcome_category` (+ optional "
-                           "`outcome_disposition`) inline."},
-                status=http.HTTP_400_BAD_REQUEST,
             )
 
         s = StatusChangeSerializer(data=request.data)

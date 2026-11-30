@@ -840,18 +840,6 @@ class LessonListView(APIView):
         return Response(PortalLessonSerializer(qs, many=True).data)
 
 
-# --- Feedback link -------------------------------------------------
-
-class FeedbackLinkView(APIView):
-    permission_classes = [IsStudentOnly]
-
-    def get(self, request):
-        e = request.portal_ctx.enrollment
-        if e is None or not e.batch.feedback_link_enabled:
-            return Response({"enabled": False, "url": ""})
-        return Response({"enabled": True, "url": e.batch.feedback_link})
-
-
 class FeedbackOptionsView(APIView):
     """Instructor + module (subject) options the student can rate.
 

@@ -98,6 +98,9 @@ CATALOGUE = [
     ("leads", "leads.followup.add", "Add a follow-up to a lead"),
     ("leads", "leads.followup.edit", "Edit a follow-up"),
     ("leads", "leads.followup.delete", "Delete a follow-up"),
+    # Follow-up Report page (legacy followupreport.php), 2026-11-30. Rows
+    # inside it are scoped like All Leads (own leads unless view_all).
+    ("leads", "leads.followup.report", "See the Follow-up Report under Leads"),
 
     # Module C — Employee Management / HR
     *_crud("master", "master.institute", "institutes"),
@@ -341,7 +344,6 @@ CATALOGUE = [
     ("academics", "academics.batch_report.view", "See the batch list and headcounts"),
     ("academics", "academics.batch_report.view_roster", "See a batch's full student roster"),
     ("academics", "academics.batch_report.view_all_campuses", "See batches from every campus, not just mine"),
-    ("academics", "academics.batch_report.edit_feedback", "Set and enable a batch's feedback link"),
     # Module 6.4 — Academics > Closing Report
     #
     # Unlike the Batch Report roster this sheet carries no personal
@@ -380,8 +382,15 @@ CATALOGUE = [
     ("academics", "academics.marks.publish", "Publish marks to students"),
     ("academics", "academics.marks.unpublish", "Retract published marks"),
     ("academics", "academics.marks.view_all_campuses", "See and enter marks for every campus, not just mine"),
-    ("academics", "academics.transcript.view_any", "See any student's transcript"),
+    # Transcript + marks card (2026-11-30): the on-screen transcript and
+    # each printed document are separate keys, and all three are campus-
+    # scoped like marks (`academics.marks.view_all_campuses` lifts it).
+    # Deliberately on no baseline role — granted per role from the Roles
+    # page to the few people who issue these documents.
+    ("academics", "academics.transcript.view_any", "See a student's transcript on screen (own campuses)"),
     ("academics", "academics.transcript.view_drafts", "Include unpublished marks in transcripts"),
+    ("academics", "academics.transcript.download", "Download a student's Academic Transcript PDF (own campuses)"),
+    ("academics", "academics.marks_card.download", "Download a student's Marks Card PDF (own campuses)"),
 
     # Module G.5 — Certificates + Alumni
     # Module 6.5 — Academics > Records (Certificates + Alumni)
@@ -469,12 +478,15 @@ CATALOGUE = [
     ("audit", "audit.feedback.edit_any", "Edit anyone's student feedback"),
     ("audit", "audit.feedback.delete_any", "Delete anyone's student feedback"),
 
-    ("audit", "audit.self_appraisal.view_own", "See my own self-appraisal"),
-    ("audit", "audit.self_appraisal.view_all", "See every faculty self-appraisal"),
-    ("audit", "audit.self_appraisal.submit", "Submit my own self-appraisal"),
-    ("audit", "audit.self_appraisal.review", "Record auditor remarks on a self-appraisal"),
-    ("audit", "audit.self_appraisal.edit_any", "Edit anyone's self-appraisal"),
-    ("audit", "audit.self_appraisal.delete_any", "Delete anyone's self-appraisal"),
+    # Faculty Feedback (2026-11-30): given by the HOD on a faculty member,
+    # read by the audit team. The faculty member never sees it. Replaced
+    # the self-appraisal keys (audit.self_appraisal.*).
+    ("audit", "audit.faculty_feedback.submit", "Give quarterly feedback on a faculty member (HOD)"),
+    ("audit", "audit.faculty_feedback.view_own", "See the faculty feedback I have given"),
+    ("audit", "audit.faculty_feedback.view_all", "See every faculty feedback entry (audit team)"),
+    ("audit", "audit.faculty_feedback.review", "Record auditor remarks on faculty feedback"),
+    ("audit", "audit.faculty_feedback.edit_any", "Edit anyone's faculty feedback"),
+    ("audit", "audit.faculty_feedback.delete_any", "Delete anyone's faculty feedback"),
     # Audit > Flags & Stars.
     #
     # One key covers both polarities: raising a flag (a compliance
@@ -701,9 +713,6 @@ FACULTY_PERMISSION_KEYS = [
     # explicitly from the Roles page.
     "dashboard.sessions.view",
     "dashboard.my_work.view",
-    # Their own self-appraisal (submit + view).
-    "audit.self_appraisal.view_own",
-    "audit.self_appraisal.submit",
 ]
 
 

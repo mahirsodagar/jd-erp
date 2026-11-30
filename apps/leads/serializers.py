@@ -435,10 +435,13 @@ class LeadFollowupSerializer(serializers.ModelSerializer):
                     f"'{disp}' is not a valid disposition for category {cat}."
                 )
             })
-        # Outcome category becomes mandatory once F.4 is rolled out — but
-        # we keep it optional at the serializer level to avoid breaking
-        # legacy clients. The status-progression guard enforces it on
-        # transitions.
+        # 2026-11-30 (client): every new follow-up carries a call outcome.
+        # The status-change guard that used to enforce this is gone, so
+        # the follow-up form is the one place outcomes get recorded.
+        if self.instance is None and not cat:
+            raise serializers.ValidationError({
+                "outcome_category": "Pick a call outcome for this follow-up.",
+            })
         return attrs
 
 

@@ -370,8 +370,12 @@ INTENTIONALLY_NOT_BACKFILLED: dict[str, str] = {
     # Student feedback and self-appraisals were equally immutable.
     "audit.feedback.edit_any": "no edit endpoint existed",
     "audit.feedback.delete_any": "no delete endpoint existed",
-    "audit.self_appraisal.edit_any": "no edit endpoint existed",
-    "audit.self_appraisal.delete_any": "no delete endpoint existed",
+    # Faculty Feedback (2026-11-30) replaced self-appraisal; roles.0007
+    # moves view_all / review / edit_any / delete_any across and drops the
+    # old keys. `submit` is NOT backfilled — it used to sit on every
+    # Faculty login; now only the HOD role gives feedback.
+    "audit.faculty_feedback.submit": "HOD-only; grant from the Roles page",
+    "audit.faculty_feedback.view_own": "HOD-only; grant from the Roles page",
     # Flags and stars were likewise immutable — a star is by design
     # never resolved, so a mis-filed one was permanent.
     "audit.compliance.edit_any": "no edit endpoint existed",
@@ -381,4 +385,6 @@ INTENTIONALLY_NOT_BACKFILLED: dict[str, str] = {
     "leads.mail.view": "new page; no pre-split equivalent",
     "leads.mail.manage": "new page; no pre-split equivalent",
     "leads.mail.rules": "new page; no pre-split equivalent",
+    # Follow-up Report (2026-11-30) is a new page; grant per role.
+    "leads.followup.report": "new page; no pre-split equivalent",
 }

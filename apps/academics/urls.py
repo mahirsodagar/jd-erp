@@ -1,7 +1,6 @@
 from django.urls import path
 
 from .batch_report_views import (
-    BatchFeedbackView,
     BatchReportListView,
     BatchIdCardsView,
     BatchPhotosView,
@@ -125,7 +124,7 @@ urlpatterns = [
     path("attendance/report/instructor/<int:pk>/",
          AR_InstructorLogView.as_view(), name="attendance-report-instructor"),
 
-    # Academics — Batch Report (batch list + roster + feedback link)
+    # Academics — Batch Report (batch list + roster)
     path("batch-report/", BatchReportListView.as_view(),
          name="batch-report-list"),
     path("batch-report/<int:pk>/photos/", BatchPhotosView.as_view(),
@@ -134,8 +133,6 @@ urlpatterns = [
          name="batch-report-id-cards"),
     path("batch-report/<int:pk>/roster/", BatchRosterView.as_view(),
          name="batch-report-roster"),
-    path("batch-report/<int:pk>/feedback/", BatchFeedbackView.as_view(),
-         name="batch-report-feedback"),
 
     # Academics — Closing Report (batch-closure completion sheet)
     path("closing-report/<int:pk>/", ClosingReportView.as_view(),

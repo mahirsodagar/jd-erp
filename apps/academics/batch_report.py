@@ -1,11 +1,9 @@
-"""Batch Report module — read-only batch listing (headcount + mentor +
-feedback-link management) plus the per-batch student roster modal.
+"""Batch Report module — read-only batch listing (headcount + mentor)
+plus the per-batch student roster modal.
 
 Ports the legacy PHP ``academics/batch_report.php`` flow: filter by
 Academic Year + Campus + Program, list every batch with its active
-headcount, mentor, and feedback-link fields; clicking a batch opens the
-full student roster. The two inline actions (edit feedback link, toggle
-enable) write back to ``Batch.feedback_link`` / ``feedback_link_enabled``.
+headcount and mentor; clicking a batch opens the full student roster.
 
 Headcount convention: "total students" = ACTIVE enrolments for the
 batch (mirrors the legacy ``active_status=0`` filter).
@@ -20,7 +18,7 @@ from apps.master.models import Batch
 def batch_list(*, academic_year=None, campus=None, program=None,
                allowed_campus_ids=None) -> list[dict]:
     """Every batch matching the year/campus/program filter, with its
-    active-enrolment headcount, mentor, and feedback-link fields.
+    active-enrolment headcount and mentor.
 
     `allowed_campus_ids` restricts the result to the caller's campuses;
     pass None for an unrestricted (institute-wide) view.
@@ -54,8 +52,6 @@ def batch_list(*, academic_year=None, campus=None, program=None,
             "academic_year": b.academic_year.code,
             "mentor": b.mentor.full_name if b.mentor_id else "",
             "total_students": counts.get(b.id, 0),
-            "feedback_link": b.feedback_link,
-            "feedback_link_enabled": b.feedback_link_enabled,
         }
         for b in qs
     ]

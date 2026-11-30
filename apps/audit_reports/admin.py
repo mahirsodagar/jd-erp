@@ -3,7 +3,7 @@ from django.contrib import admin
 from .models import (
     AdminDailyReport, AuditAnswer, AuditForm, AuditFormField, AuditSubmission,
     BatchMentorReport, ComplianceFlag, CourseEndReport, DailyReportAccess,
-    FacultyDailyReport, FacultySelfAppraisal, StudentFeedback, ZeroHourReport,
+    FacultyDailyReport, FacultyFeedback, StudentFeedback, ZeroHourReport,
 )
 
 
@@ -78,8 +78,8 @@ class StudentFeedbackAdmin(admin.ModelAdmin):
     autocomplete_fields = ("student", "instructor", "subject", "batch")
 
 
-@admin.register(FacultySelfAppraisal)
-class FacultySelfAppraisalAdmin(admin.ModelAdmin):
+@admin.register(FacultyFeedback)
+class FacultyFeedbackAdmin(admin.ModelAdmin):
     list_display = ("faculty", "year", "quarter", "auditor_reviewed_at")
     list_filter = ("year", "quarter")
     search_fields = ("faculty__emp_code",)

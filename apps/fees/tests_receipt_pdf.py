@@ -18,7 +18,8 @@ from apps.admissions.models import Enrollment, Student
 from apps.common.program_policies import policy_for
 from apps.fees.models import FeeReceipt
 from apps.fees.services.pdf import (
-    amount_in_words, issued_by_label, render_receipt_pdf,
+    amount_in_words, gst_table_parts, implied_gst_split, issued_by_label,
+    render_receipt_pdf,
 )
 from apps.fees.services.receipt_no import generate_receipt_no
 from apps.master.models import (
@@ -91,18 +92,19 @@ class PolicyPageTests(TestCase):
         return next(b for b in doc if b[:2] == ("li", lead))[2]
 
     def test_id_card_line_matches_the_2026_terms(self):
-        """Both institutes' signed 2026 terms: Rs.500 fine per instance,
-        Rs.1000 for a replacement card. Same figures whatever the degree
-        type, and for an institute we don't know."""
+        """The short template line (client, 2026-11-30) with the Rs.1000
+        replacement fee from both institutes' signed 2026 terms. Same
+        line whatever the degree type, and for an institute we don't
+        know."""
         for institute in ("JDIFT", "JDSD", "jdsd", None, "BRAND-NEW",
                           Institute(code="JDSD", name="JD School of Design")):
             for degree_type in ("Diploma", "B.Sc"):
                 line = self._line(
                     policy_for(degree_type, institute=institute, agreement=False),
                     "ID Cards:")
-                self.assertIn("Rs.500 per instance", line)
-                self.assertIn("Replacement of a lost card: Rs.1000.", line)
-                self.assertIn("Mandatory at all times", line)
+                self.assertEqual(
+                    line, "Mandatory at all times. Replacement fee: Rs.1000.")
+                self.assertNotIn("Rs.500", line)
 
     def test_late_fee_line_per_institute(self):
         """JDSD: 12% per annum; JDIFT: Rs.500/- per day — the figures in
@@ -191,6 +193,41 @@ class IssuedByTests(TestCase):
             enrollment=SimpleNamespace(student=SimpleNamespace(institute=inst)),
         )
         self.assertEqual(issued_by_label(r), "Accounts Office, JD School of Design")
+
+
+class ImpliedGstSplitTests(TestCase):
+    """JD Institute fees are GST-inclusive at 18%: the receipt works the
+    split back from the amount paid, rounding each 9% half to the rupee
+    and giving the remainder to the basic fee so the row still adds up."""
+
+    def test_matches_the_client_sample(self):
+        self.assertEqual(implied_gst_split(Decimal("30000")),
+                         (Decimal("25424"), Decimal("2288")))
+
+    def test_always_adds_back_to_the_amount(self):
+        for amount in ("50000", "1000", "999", "65000", "12345.50"):
+            basic, half = implied_gst_split(Decimal(amount))
+            self.assertEqual(basic + 2 * half, Decimal(amount), amount)
+
+    def test_fifty_thousand(self):
+        self.assertEqual(implied_gst_split(Decimal("50000")),
+                         (Decimal("42372"), Decimal("3814")))
+
+    def test_table_parts_prefer_the_stored_split(self):
+        from types import SimpleNamespace
+        stored = SimpleNamespace(basic_fee=Decimal("55084"), sgst=Decimal("4958"),
+                                 cgst=Decimal("4958"), igst=0, amount=Decimal("65000"))
+        basic, taxes = gst_table_parts(stored, derive=True)
+        self.assertEqual(basic, Decimal("55084"))
+        self.assertEqual([t[0] for t in taxes], ["SGST (9%)", "CGST (9%)"])
+
+        untaxed = SimpleNamespace(basic_fee=Decimal("1000"), sgst=0, cgst=0, igst=0,
+                                  amount=Decimal("1000"))
+        basic, taxes = gst_table_parts(untaxed, derive=True)
+        self.assertEqual(basic, Decimal("848"))
+        self.assertEqual(taxes, [("SGST (9%)", Decimal("76")), ("CGST (9%)", Decimal("76"))])
+        self.assertEqual(gst_table_parts(untaxed, derive=False),
+                         (Decimal("1000"), []))
 
 
 class RenderTests(TestCase):

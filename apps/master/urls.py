@@ -26,6 +26,7 @@ from .views import (
     InstituteListCreateView,
     LeadSourceDetailView,
     LeadSourceListCreateView,
+    LeadSourceOptionsView,
     ProgramDetailView,
     ProgramListCreateView,
     SemesterDetailView,
@@ -68,6 +69,7 @@ urlpatterns = [
     path("programs/", ProgramListCreateView.as_view(), name="program-list-create"),
     path("programs/<int:pk>/", ProgramDetailView.as_view(), name="program-detail"),
 
+    path("lead-sources/options/", LeadSourceOptionsView.as_view(), name="lead-source-options"),
     path("lead-sources/", LeadSourceListCreateView.as_view(), name="lead-source-list-create"),
     path("lead-sources/<int:pk>/", LeadSourceDetailView.as_view(), name="lead-source-detail"),
 

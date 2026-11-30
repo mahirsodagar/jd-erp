@@ -1420,6 +1420,24 @@ class MarksSheetPublishView(APIView):
 
 # --- Transcript -------------------------------------------------------
 
+#: Permission key per printed document (2026-11-30). Each is separate
+#: from the on-screen `academics.transcript.view_any` so a role can see
+#: a transcript without being able to issue the paper.
+_TRANSCRIPT_DOC_KEYS = {
+    "transcript": "academics.transcript.download",
+    "marks-card": "academics.marks_card.download",
+}
+
+
+def _transcript_access(user, student, key: str) -> bool:
+    """A student always reaches their own record. Staff need `key` AND
+    the student's campus in scope — institute-wide only with
+    `academics.marks.view_all_campuses`, else the caller's campuses."""
+    if user.is_superuser or student.user_account_id == user.id:
+        return True
+    return has_perm(user, key) and _marks_campus_ok(user, student.campus_id)
+
+
 class StudentTranscriptView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -1430,9 +1448,7 @@ class StudentTranscriptView(APIView):
         except Student.DoesNotExist as e:
             raise Http404 from e
         u = request.user
-        is_self = (student.user_account_id == u.id)
-        if not (u.is_superuser or is_self
-                or has_perm(u, "academics.transcript.view_any")):
+        if not _transcript_access(u, student, "academics.transcript.view_any"):
             raise Http404
         only_published = not (u.is_superuser
                               or has_perm(u, "academics.transcript.view_drafts"))
@@ -1498,7 +1514,9 @@ def _transcript_pdf_response(student, kind: str, request=None) -> HttpResponse:
 
 class StudentTranscriptPdfView(APIView):
     """GET /transcript/student/{pk}/pdf/ and /transcript/student/{pk}/
-    marks-card/ — same visibility rule as the JSON transcript."""
+    marks-card/ — each behind its own download key, campus-scoped like
+    the on-screen transcript. 404 either way, so a URL never reveals
+    whether the student exists."""
 
     permission_classes = [IsAuthenticated]
     kind = "transcript"
@@ -1511,10 +1529,8 @@ class StudentTranscriptPdfView(APIView):
             ).get(pk=pk)
         except Student.DoesNotExist as e:
             raise Http404 from e
-        u = request.user
-        is_self = (student.user_account_id == u.id)
-        if not (u.is_superuser or is_self
-                or has_perm(u, "academics.transcript.view_any")):
+        if not _transcript_access(request.user, student,
+                                  _TRANSCRIPT_DOC_KEYS[self.kind]):
             raise Http404
         return _transcript_pdf_response(student, self.kind, request)
 
@@ -1926,8 +1942,12 @@ class AlumniListView(APIView):
         params = request.query_params
         if v := params.get("year"):
             qs = qs.filter(graduation_year=v)
+        if v := params.get("campus"):
+            qs = qs.filter(student__campus_id=v)
         if v := params.get("program"):
             qs = qs.filter(final_program_id=v)
+        if v := params.get("batch"):
+            qs = qs.filter(final_batch_id=v)
         if v := params.get("status"):
             qs = qs.filter(current_status=v)
         if q := params.get("search"):

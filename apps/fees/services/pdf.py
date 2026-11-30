@@ -27,9 +27,10 @@ from apps.common.pdf_theme import (
     MARGIN as _MARGIN,
     PAGE_W as _PAGE_W,
     SERIF,
+    bullet_dot,
     draw_letterhead_block,
     draw_policy_page,
-    fit as _fit,
+    draw_rich_line,
     logo_path,
     prints_right,
     rule as _rule,
@@ -238,71 +239,36 @@ def _mode_label(receipt) -> str:
     return receipt.get_payment_mode_display().split(" (")[0]
 
 
-#: Column widths from the templates (mm). With the tax split the ten
-#: columns fill the 180mm body; without it the seven-column table sits
-#: left at 144mm, as on the JD School of Design receipt.
-_BASE_W = [12.0, 17.0, 14.0, 28.0, 18.0, 22.0]
-_MONEY_W_TWO_TAXES = [17.0, 16.0, 16.0, 20.0]
-_NO_TAX_W = [12.0, 20.0, 23.0, 21.0, 22.0, 28.0, 18.0]
+#: JD Institute fees are quoted GST-inclusive at this rate, split equally
+#: into SGST and CGST. When a receipt has no tax recorded (application
+#: and registration receipts, legacy rows) the receipt still prints the
+#: split, worked back from the amount paid.
+GST_RATE = Decimal("0.18")
 
 
-def _draw_payment_table(pdf: FPDF, receipt) -> None:
+def implied_gst_split(amount) -> tuple[Decimal, Decimal]:
+    """`(basic_fee, each_half)` for a GST-inclusive `amount`: the half is
+    9% of the basic fee rounded to the rupee, and the basic fee is what
+    remains so the three always add back to the amount. 30000 gives
+    25424 / 2288 / 2288, as on the client's issued receipt."""
+    total = Decimal(amount or 0)
+    basic_exact = total / (1 + GST_RATE)
+    half = (basic_exact * GST_RATE / 2).quantize(Decimal("1"))
+    return total - 2 * half, half
+
+
+def gst_table_parts(receipt, *, derive: bool) -> tuple[Decimal, list[tuple[str, Decimal]]]:
+    """`(basic_fee, taxes)` as the payment table prints them: the stored
+    split when the receipt carries tax, else — with `derive` — the implied
+    SGST/CGST split of the amount paid; without `derive`, no taxes."""
     taxes = _tax_columns(receipt)
-
-    ref_date = (receipt.received_date.strftime("%d-%m-%Y")
-                if receipt.received_date else "")
-    cols = [
-        ("Sl. No", "1"),
-        ("Particular", _particular(receipt)),
-        ("Mode", _mode_label(receipt)),
-        ("Ref. No.", receipt.instrument_ref),
-        ("Ref. Date", ref_date),
-        ("Bank & Branch", receipt.bank),
-    ]
     if taxes:
-        cols += ([("Basic Fee", _plain(receipt.basic_fee))]
-                 + [(label, _plain(amount)) for label, amount in taxes]
-                 + [("Fee Paid", _amount_str(receipt.amount))])
-        if len(taxes) == 2:
-            money_w = _MONEY_W_TWO_TAXES
-        else:
-            n = len(taxes) + 2
-            money_w = [(_BODY_W - sum(_BASE_W)) / n] * n
-        widths = _BASE_W + money_w
-    else:
-        cols.append(("Fee Paid", _amount_str(receipt.amount)))
-        widths = _NO_TAX_W
-
-    # Header row: each label wraps inside its column at 6mm per line,
-    # and the row is as tall as the tallest label.
-    x0, y0 = _MARGIN, pdf.get_y() + 2
-    pdf.set_font("Helvetica", "B", 7)
-    line_counts = [
-        len(pdf.multi_cell(w, 6, _safe(label), dry_run=True, output="LINES"))
-        for (label, _v), w in zip(cols, widths)
-    ]
-    head_h = 6 * max(line_counts)
-    bottom = y0 + head_h
-    for (label, _v), w, n in zip(cols, widths, line_counts):
-        # Every box is drawn at the full header height; the label is
-        # centred vertically inside it.
-        pdf.rect(x0, y0, w, head_h)
-        pdf.set_xy(x0, y0 + (head_h - 6 * n) / 2)
-        pdf.multi_cell(w, 6, _safe(label), align="C",
-                       new_x="RIGHT", new_y="TOP", max_line_height=6)
-        x0 += w
-
-    # Value row: 10mm tall, values left-aligned. A long value (order ids
-    # run to 16 characters) wraps onto a second 5mm line inside the row.
-    x0, y1 = _MARGIN, bottom
-    pdf.set_font("Helvetica", "", 7)
-    row_bottom = y1 + 10
-    for (_label, value), w in zip(cols, widths):
-        pdf.set_xy(x0, y1)
-        pdf.multi_cell(w, 10, _safe(value), border=1, align="L",
-                       new_x="RIGHT", new_y="TOP", max_line_height=5)
-        x0 += w
-    pdf.set_y(row_bottom + 4)
+        return Decimal(receipt.basic_fee or 0), taxes
+    if not derive:
+        return Decimal(receipt.amount or 0), []
+    basic, half = implied_gst_split(receipt.amount)
+    rate = f"{int(GST_RATE * 100 / 2)}"
+    return basic, [(f"SGST ({rate}%)", half), (f"CGST ({rate}%)", half)]
 
 
 # --- Page 1 ------------------------------------------------------------
@@ -368,7 +334,9 @@ def _draw_receipt_page(pdf: FPDF, receipt) -> None:
     for label, value in rows:
         _label_value(pdf, label, value or "", label_w=label_w)
 
-    _draw_payment_table(pdf, receipt)
+    # JD Institute stationery always shows the GST split.
+    basic, taxes = gst_table_parts(receipt, derive=True)
+    _draw_payment_table_jdi(pdf, receipt, basic, taxes)
 
     _label_value(pdf, "Amount in words", amount_in_words(receipt.amount),
                  label_w=36)
@@ -406,6 +374,346 @@ def _draw_receipt_page(pdf: FPDF, receipt) -> None:
         _draw_cancelled_watermark(pdf)
 
 
+# --- Page 1, JD School of Design stationery ----------------------------
+#
+# Positions measured off the client's 2026 receipt (points converted to
+# mm). This variant keeps every data source and line of wording of the
+# generic page above; only the geometry differs: dot bullets, the name
+# rows right-aligned, the narrow seven-column table, and the Receipt No
+# on its own line under the Date.
+
+_SD_LEFT = 10.58
+_SD_DIV_RIGHT = 199.40
+_SD_EDGE_RIGHT = 207.55
+_SD_CORP_RIGHT = 208.14
+_SD_BULLET_X = 18.52
+_SD_TEXT_X = 21.17
+_SD_LOGO = (10.58, 10.23, 53.13, 21.02)  # x, y, w, h
+_SD_CORP_Y, _SD_CORP_STEP = 33.62, 4.38
+_SD_TITLE_Y = 63.30
+_SD_DIV1_Y, _SD_DATE_Y, _SD_RCPT_Y, _SD_DIV2_Y = 68.63, 72.40, 76.76, 81.88
+_SD_DETAILS_Y, _SD_DETAILS_STEP = 86.20, 4.37
+_SD_TABLE_X, _SD_TABLE_MIN_Y = 12.49, 122.27
+#: Measured widths, except Ref. No. borrows 8.3mm from Bank & Branch: the
+#: client's sample had no reference, while online receipts carry a
+#: 16-character order id that must not wrap five deep.
+_SD_TABLE_COLS = (12.58, 17.78, 19.23, 19.00, 19.22, 16.91, 16.55)
+_SD_HEAD_H, _SD_ROW_MIN_H, _SD_PAD, _SD_LINE_H = 12.02, 8.17, 2.19, 3.81
+_SD_BODY = 8.04
+_SD_FOOT = 9.0
+
+
+def _sd_divider(pdf: FPDF, y: float, x1: float = _SD_LEFT,
+                x2: float = _SD_DIV_RIGHT) -> None:
+    pdf.set_fill_color(204, 204, 204)
+    pdf.rect(x1, y, x2 - x1, 0.26, style="F")
+
+
+def _sd_right_line(pdf: FPDF, segments: list[tuple[str, str]], *,
+                   right_x: float, y: float, bullet: bool) -> None:
+    """One unwrapped inline-styled line ending at `right_x`."""
+    measured = []
+    for text, style in segments:
+        pdf.set_font("Helvetica", style, _SD_BODY)
+        measured.append((_safe(text), style, pdf.get_string_width(_safe(text))))
+    x = right_x - sum(m[2] for m in measured)
+    if bullet:
+        bullet_dot(pdf, x - 2.12, y + 1.75)
+    pdf.set_text_color(0, 0, 0)
+    for text, style, w in measured:
+        pdf.set_font("Helvetica", style, _SD_BODY)
+        pdf.set_xy(x, y)
+        pdf.cell(w, _SD_BODY * 0.441, text)
+        x += w
+
+
+def _sd_wrap(pdf: FPDF, text: str, max_w: float) -> list[str]:
+    """Word-wrap `text` inside `max_w`, breaking a single over-wide token
+    after its hyphens first (a date: `07-08-` / `2026`), else at character
+    boundaries (an order id in the Ref. No. column)."""
+    out: list[str] = []
+    for para in _safe(text).split("\n"):
+        cur = ""
+        for word in para.split(" "):
+            if pdf.get_string_width(word) > max_w:
+                if cur:
+                    out.append(cur)
+                if "-" in word:
+                    parts = word.split("-")
+                    pieces = [p + "-" for p in parts[:-1]] + [parts[-1]]
+                    if all(pdf.get_string_width(p) <= max_w for p in pieces):
+                        buf = ""
+                        for piece in pieces:
+                            if buf and pdf.get_string_width(buf + piece) > max_w:
+                                out.append(buf)
+                                buf = piece
+                            else:
+                                buf += piece
+                        cur = buf
+                        continue
+                buf = ""
+                for ch in word:
+                    if buf and pdf.get_string_width(buf + ch) > max_w:
+                        out.append(buf)
+                        buf = ch
+                    else:
+                        buf += ch
+                cur = buf
+                continue
+            candidate = word if not cur else f"{cur} {word}"
+            if cur and pdf.get_string_width(candidate) > max_w:
+                out.append(cur)
+                cur = word
+            else:
+                cur = candidate
+        out.append(cur)
+    return out or [""]
+
+
+def _sd_table_cell(pdf: FPDF, x: float, y: float, w: float, h: float,
+                   lines: list[str], *, pad: float = _SD_PAD,
+                   align: str = "L") -> None:
+    pdf.rect(x, y, w, h)
+    text_y = y + (h - len(lines) * _SD_LINE_H) / 2
+    for line in lines:
+        pdf.set_xy(x + pad, text_y)
+        pdf.cell(w - 2 * pad, _SD_LINE_H, line, align=align)
+        text_y += _SD_LINE_H
+
+
+# --- Payment table, JD Institute stationery (GST split) ----------------
+#
+# Measured off the client's 2026 JD Institute receipt: ten columns at
+# 8pt with two-line headers, the Basic Fee / SGST / CGST headers set
+# flush right, every value flush left. Only the table is on this
+# geometry; the rest of the JD Institute page is the generic layout.
+
+_JDI_TABLE_X = 12.62
+_JDI_BASE_W = (11.99, 17.74, 12.74, 30.58, 18.04, 23.66)
+_JDI_MONEY_W_TWO_TAXES = (17.16, 18.20, 18.38, 16.00)
+_JDI_HEAD_H, _JDI_ROW_MIN_H, _JDI_PAD = 12.02, 12.07, 1.94
+
+
+def _draw_payment_table_jdi(pdf: FPDF, receipt, basic: Decimal,
+                            taxes: list[tuple[str, Decimal]]) -> None:
+    """The GST table at the measured geometry, starting at the current y.
+    With exactly SGST + CGST the money columns take the measured widths;
+    any other tax mix shares the same span evenly."""
+    ref_date = (receipt.received_date.strftime("%d-%m-%Y")
+                if receipt.received_date else "")
+    cols: list[tuple[str, str, str]] = [  # header, value, header align
+        ("Sl.\nNo", "1", "L"),
+        ("Particular", _particular(receipt), "L"),
+        ("Mode", _mode_label(receipt), "L"),
+        ("Ref.\nNo.", receipt.instrument_ref or "", "L"),
+        ("Ref. Date", ref_date, "L"),
+        ("Bank &\nBranch", receipt.bank or "", "L"),
+        ("Basic\nFee", _plain(basic), "R"),
+    ]
+    for label, amount in taxes:
+        cols.append((label.replace(" (", "\n("), _plain(amount), "R"))
+    cols.append(("Fee\nPaid", _amount_str(receipt.amount), "L"))
+    if len(taxes) == 2:
+        widths = _JDI_BASE_W + _JDI_MONEY_W_TWO_TAXES
+    else:
+        n = len(taxes) + 2
+        widths = _JDI_BASE_W + (sum(_JDI_MONEY_W_TWO_TAXES) / n,) * n
+
+    pdf.set_draw_color(0, 0, 0)
+    pdf.set_line_width(0.254)
+    pdf.set_text_color(0, 0, 0)
+    y = pdf.get_y() + 2
+
+    x = _JDI_TABLE_X
+    pdf.set_font("Helvetica", "B", _SD_BODY)
+    for (title, _v, align), w in zip(cols, widths):
+        _sd_table_cell(pdf, x, y, w, _JDI_HEAD_H,
+                       _sd_wrap(pdf, title, w - 2 * _JDI_PAD),
+                       pad=_JDI_PAD, align=align)
+        x += w
+    y += _JDI_HEAD_H
+
+    pdf.set_font("Helvetica", "", _SD_BODY)
+    wrapped = [_sd_wrap(pdf, str(v), w - 2 * _JDI_PAD)
+               for (_t, v, _a), w in zip(cols, widths)]
+    row_h = max(_JDI_ROW_MIN_H,
+                max(len(ls) for ls in wrapped) * _SD_LINE_H + 3.53)
+    x = _JDI_TABLE_X
+    for lines, w in zip(wrapped, widths):
+        _sd_table_cell(pdf, x, y, w, row_h, lines, pad=_JDI_PAD)
+        x += w
+    pdf.set_line_width(0.2)
+    pdf.set_y(y + row_h + 4)
+
+
+def _sd_payment_table(pdf: FPDF, receipt, start_y: float) -> float:
+    """Seven-column table at the measured widths; returns the y below."""
+    ref_date = (receipt.received_date.strftime("%d-%m-%Y")
+                if receipt.received_date else "")
+    headers = ["Sl. No", "Particular", "Mode", "Ref.\nNo.", "Ref. Date",
+               "Bank & Branch", "Fee Paid"]
+    values = ["1", _particular(receipt), _mode_label(receipt),
+              receipt.instrument_ref or "", ref_date, receipt.bank or "",
+              _amount_str(receipt.amount)]
+    pdf.set_draw_color(0, 0, 0)
+    pdf.set_line_width(0.254)
+    pdf.set_text_color(0, 0, 0)
+
+    x = _SD_TABLE_X
+    pdf.set_font("Helvetica", "B", _SD_BODY)
+    for title, w in zip(headers, _SD_TABLE_COLS):
+        _sd_table_cell(pdf, x, start_y, w, _SD_HEAD_H,
+                       _sd_wrap(pdf, title, w - 2 * _SD_PAD))
+        x += w
+    y = start_y + _SD_HEAD_H
+
+    pdf.set_font("Helvetica", "", _SD_BODY)
+    wrapped = [_sd_wrap(pdf, str(v), w - 2 * _SD_PAD)
+               for v, w in zip(values, _SD_TABLE_COLS)]
+    row_h = max(_SD_ROW_MIN_H,
+                max(len(ls) for ls in wrapped) * _SD_LINE_H + 3.53)
+    x = _SD_TABLE_X
+    for lines, w in zip(wrapped, _SD_TABLE_COLS):
+        _sd_table_cell(pdf, x, y, w, row_h, lines)
+        x += w
+    pdf.set_line_width(0.2)
+    return y + row_h
+
+
+def _draw_receipt_page_sd(pdf: FPDF, receipt) -> None:
+    enrollment = receipt.enrollment
+    student = enrollment.student
+    institute = student.institute
+
+    # Letterhead: logo top-left, address block right-aligned beneath.
+    lx, ly, lw, lh = _SD_LOGO
+    if path := logo_path(institute):
+        try:
+            pdf.image(path, x=lx, y=ly, w=lw, h=lh, keep_aspect_ratio=True)
+        except Exception:  # noqa: BLE001 — a corrupt logo must not 500 the document
+            path = None
+    if not path:
+        pdf.set_xy(lx, ly)
+        pdf.set_font("Helvetica", "B", 13)
+        pdf.multi_cell(_SD_DIV_RIGHT - lx, 6, _safe(getattr(institute, "name", "")))
+    draw_letterhead_block(
+        pdf, institute, x=_SD_LEFT, y=_SD_CORP_Y, width=_SD_CORP_RIGHT - _SD_LEFT,
+        align="R", size=_SD_BODY, line_h=_SD_CORP_STEP, color=(0, 0, 0),
+    )
+
+    pdf.set_font(SERIF, "B", 9)
+    pdf.set_xy(0, _SD_TITLE_Y)
+    pdf.cell(_PAGE_W, 3.9, "INVOICE", align="C")
+    _sd_divider(pdf, _SD_DIV1_Y)
+
+    issued_at = (receipt.created_on.astimezone(_RECEIPT_TZ)
+                 if receipt.created_on else None)
+    if issued_at:
+        date_s = issued_at.strftime("%d-%m-%Y %H:%M:%S")
+    elif receipt.received_date:
+        date_s = receipt.received_date.strftime("%d-%m-%Y")
+    else:
+        date_s = ""
+    draw_rich_line(pdf, [("Date:", "B"), (date_s, "")],
+                   x=_SD_LEFT, y=_SD_DATE_Y, max_w=98.0, size=_SD_BODY,
+                   line_h=3.9)
+    _sd_right_line(pdf, [("Receipt No", "B"), (f":  {receipt.receipt_no}", "")],
+                   right_x=_SD_EDGE_RIGHT, y=_SD_RCPT_Y, bullet=False)
+    _sd_divider(pdf, _SD_DIV2_Y)
+
+    year = enrollment.academic_year
+    course = enrollment.course.name if enrollment.course_id else enrollment.program.name
+    address = ", ".join(p for p in [
+        (student.current_address or "").strip().replace("\n", ", "),
+        student.current_city.name if student.current_city_id else "",
+        student.current_state.name if student.current_state_id else "",
+    ] if p)
+    if student.current_pincode:
+        address = f"{address} -{student.current_pincode}".strip()
+
+    details = [
+        ("Student ID :  ", student.registration_number or student.application_form_id),
+        ("Academic Year :  ", (year.full_name or year.code) if year else ""),
+        ("Address :  ", address),
+        ("Phone : ", student.student_mobile),
+        ("Course Name :  ", course),
+    ]
+    y = _SD_DETAILS_Y
+    for label, value in details:
+        bullet_dot(pdf, _SD_BULLET_X, y + 1.75)
+        y = draw_rich_line(pdf, [(label, "B"), (str(value or ""), "")],
+                           x=_SD_TEXT_X, y=y, max_w=_SD_DIV_RIGHT - _SD_TEXT_X,
+                           size=_SD_BODY, line_h=_SD_DETAILS_STEP)
+
+    names_y = max(110.74, y + 2.65)
+    _sd_right_line(pdf, [("Student Name : ", "B"), (student.student_name or "", "")],
+                   right_x=_SD_EDGE_RIGHT, y=names_y, bullet=True)
+    _sd_right_line(pdf, [("Father's Name :  ", "B"), (student.father_name or "", "")],
+                   right_x=_SD_EDGE_RIGHT, y=names_y + 4.36, bullet=True)
+
+    table_y = max(_SD_TABLE_MIN_Y, names_y + 11.5)
+    basic, taxes = gst_table_parts(receipt, derive=False)
+    if taxes:
+        # The measured JDSD table has no tax split; a receipt that was
+        # recorded with tax on this stationery borrows the JD Institute
+        # GST table. Nothing is derived: the trust charges no GST.
+        pdf.set_y(table_y - 2)
+        _draw_payment_table_jdi(pdf, receipt, basic, taxes)
+        table_bottom = pdf.get_y() - 4
+    else:
+        table_bottom = _sd_payment_table(pdf, receipt, table_y)
+
+    amount_y = table_bottom + 3.99
+    bullet_dot(pdf, _SD_BULLET_X, amount_y + 1.75)
+    after_amount = draw_rich_line(
+        pdf, [("Amount in words :  ", "B"), (amount_in_words(receipt.amount), "")],
+        x=_SD_TEXT_X, y=amount_y, max_w=_SD_DIV_RIGHT - _SD_TEXT_X,
+        size=_SD_BODY, line_h=4.23,
+    )
+    issued_y = max(amount_y + 7.5, after_amount + 3.18)
+    _sd_right_line(pdf, [("Issued By : ", "B"), (issued_by_label(receipt), "")],
+                   right_x=_SD_EDGE_RIGHT, y=issued_y, bullet=True)
+    y = issued_y + 6.0
+
+    if receipt.status == receipt.Status.CANCELLED:
+        pdf.set_xy(_SD_LEFT, y)
+        pdf.set_text_color(200, 0, 0)
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.cell(0, 6, "CANCELLED", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_x(_SD_LEFT)
+        pdf.set_font("Helvetica", "", 9)
+        when = (receipt.cancelled_on.strftime("%d-%m-%Y")
+                if receipt.cancelled_on else "")
+        detail = receipt.cancellation_reason or ""
+        if when:
+            detail = f"{detail} (cancelled {when})" if detail else f"Cancelled {when}"
+        pdf.multi_cell(_SD_DIV_RIGHT - _SD_LEFT, 5, _safe(detail),
+                       new_x="LMARGIN", new_y="NEXT")
+        pdf.set_text_color(0, 0, 0)
+        y = pdf.get_y() + 2
+
+    foot_w = _SD_DIV_RIGHT - _SD_LEFT
+    y = draw_rich_line(
+        pdf, [("Cheque/Demand Draft to be made in favor of ", ""),
+              (institute.cheque_payee, "B")],
+        x=_SD_LEFT, y=y, max_w=foot_w, size=_SD_FOOT, line_h=4.74,
+    )
+    y = draw_rich_line(
+        pdf, [("All Invoices required to be produced by student whenever "
+               "asked for by the institute authorities.", "")],
+        x=_SD_LEFT, y=y, max_w=foot_w, size=_SD_FOOT, line_h=4.74,
+    )
+    y = draw_rich_line(
+        pdf, [("FEES ONCE PAID ARE NOT REFUNDABLE/TRANSFERABLE UNDER ANY "
+               "CIRCUMSTANCES", "B")],
+        x=_SD_LEFT, y=y, max_w=foot_w, size=_SD_FOOT, line_h=4.74,
+    )
+    _sd_divider(pdf, y + 0.7)
+
+    if receipt.status == receipt.Status.CANCELLED:
+        _draw_cancelled_watermark(pdf)
+
+
 def _draw_cancelled_watermark(pdf: FPDF) -> None:
     """Diagonal-free but unmissable: large red text across the middle of
     the page, drawn last so it sits over the invoice body."""
@@ -424,7 +732,14 @@ def render_receipt_pdf(receipt) -> bytes:
     pdf.set_auto_page_break(auto=True, margin=12)
     pdf.add_page()
 
-    _draw_receipt_page(pdf, receipt)
+    # The JD School of Design stationery (right-aligned letterhead) has
+    # its own measured geometry on both pages; the wording is shared.
+    institute = receipt.enrollment.student.institute
+    styled = prints_right(institute)
+    if styled:
+        _draw_receipt_page_sd(pdf, receipt)
+    else:
+        _draw_receipt_page(pdf, receipt)
 
     # Page 2: the policies alone. The AGREEMENT clause and the signature
     # boxes belong to the undertaking the student signs; the receipt the
@@ -433,8 +748,9 @@ def render_receipt_pdf(receipt) -> bytes:
     draw_policy_page(
         pdf,
         policy_for(program.degree_type if program else None, agreement=False,
-                   institute=receipt.enrollment.student.institute),
+                   institute=institute),
         signatures=False,
+        styled=styled,
     )
 
     out = pdf.output(dest="S")  # bytearray in fpdf2

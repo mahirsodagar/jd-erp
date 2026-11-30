@@ -65,7 +65,11 @@ def activity_report(**filters) -> list[dict]:
     """One row per scheduled slot with its attendance status + %.
 
     Accepts the `_slot_qs` filters; `instructor=<employee_id>` produces
-    the Instructor Module Log (same shape)."""
+    the Instructor Module Log (same shape).
+
+    Newest first (2026-11-30, client): the latest session day tops the
+    list and the oldest sits at the bottom, with the last slot of a day
+    above its earlier ones."""
     qs = (_slot_qs(**filters)
           .select_related("batch", "batch__campus", "batch__program",
                           "subject", "instructor", "time_slot", "classroom",
@@ -75,7 +79,7 @@ def activity_report(**filters) -> list[dict]:
               present=Count("attendance_entries",
                             filter=Q(attendance_entries__status__in=PRESENT_LIKE)),
           )
-          .order_by("date", "time_slot__start_time"))
+          .order_by("-date", "-time_slot__start_time"))
     rows = []
     for s in qs:
         rows.append({

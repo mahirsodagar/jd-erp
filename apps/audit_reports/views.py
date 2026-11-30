@@ -23,7 +23,7 @@ from . import freeze
 from .models import (
     AdminDailyReport, AuditAnswer, AuditForm, AuditFormField, AuditSubmission,
     BatchMentorReport, ComplianceFlag, CourseEndReport, DailyReportAccess,
-    FacultyDailyReport, FacultySelfAppraisal, StudentFeedback, ZeroHourReport,
+    FacultyDailyReport, FacultyFeedback, StudentFeedback, ZeroHourReport,
 )
 from .permissions import has_perm
 from .serializers import (
@@ -34,8 +34,8 @@ from .serializers import (
     CourseEndReviewSerializer, DailyReportAccessDecisionSerializer,
     DailyReportAccessGrantSerializer, DailyReportAccessSerializer,
     FacultyDailyReportSerializer,
-    FacultySelfAppraisalSerializer, ResolveFlagSerializer,
-    SelfAppraisalReviewSerializer, StudentFeedbackSerializer,
+    FacultyFeedbackSerializer, ResolveFlagSerializer,
+    FacultyFeedbackReviewSerializer, StudentFeedbackSerializer,
     SubmitAuditFormSerializer, ZeroHourReportSerializer,
 )
 from .services import (
@@ -43,6 +43,14 @@ from .services import (
     faculty_daily_computed, feedback_summary_for_instructor,
     live_faculty_tracking, timetable_adherence,
 )
+
+
+def _int(params, key) -> int | None:
+    """`?key=<int>` → int, anything else → None."""
+    try:
+        return int(params.get(key) or "")
+    except (TypeError, ValueError):
+        return None
 
 
 def _emp_of(user) -> Employee | None:
@@ -1326,29 +1334,53 @@ class StudentFeedbackDetailView(APIView):
         return Response(status=http.HTTP_204_NO_CONTENT)
 
 
-# === 6. Faculty Self-Appraisal ======================================
+# === 6. Faculty Feedback (HOD → faculty) ============================
+#
+# 2026-11-30 (client): "Faculty Feedback is not self-appraisal — it is
+# given by the HOD to the faculty and the audit team can see the
+# report." Author = holder of `audit.faculty_feedback.submit` (the HOD
+# role), target = any teaching staff member other than themselves. The
+# faculty member never sees it: visibility is author (own rows) or the
+# audit keys (view_all / review / edit_any / delete_any).
 
-class FacultySelfAppraisalListCreateView(APIView):
+def _ff_can_see_all(user) -> bool:
+    return bool(
+        user.is_superuser
+        or has_perm(user, "audit.faculty_feedback.view_all")
+        or has_perm(user, "audit.faculty_feedback.review")
+        or has_perm(user, "audit.faculty_feedback.edit_any")
+        or has_perm(user, "audit.faculty_feedback.delete_any")
+    )
+
+
+def _ff_is_author(user, obj) -> bool:
+    emp = _emp_of(user)
+    return bool(emp and obj.given_by_id == emp.id)
+
+
+class FacultyFeedbackListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         u = request.user
-        qs = FacultySelfAppraisal.objects.select_related("faculty")
-        if not (has_perm(u, "audit.self_appraisal.view_all")
-                or has_perm(u, "audit.self_appraisal.edit_any")
-                or has_perm(u, "audit.self_appraisal.delete_any")):
+        qs = FacultyFeedback.objects.select_related("faculty", "given_by")
+        if not _ff_can_see_all(u):
             emp = _emp_of(u)
-            if emp is None or not has_perm(u, "audit.self_appraisal.view_own"):
-                return Response([])
-            qs = qs.filter(faculty=emp)
+            if emp is None or not (has_perm(u, "audit.faculty_feedback.submit")
+                                   or has_perm(u, "audit.faculty_feedback.view_own")):
+                return Response({"detail": "Permission denied."},
+                                status=http.HTTP_403_FORBIDDEN)
+            qs = qs.filter(given_by=emp)
         params = request.query_params
         if v := params.get("faculty"):
             qs = qs.filter(faculty_id=v)
+        if v := params.get("given_by"):
+            qs = qs.filter(given_by_id=v)
         if v := params.get("year"):
             qs = qs.filter(year=v)
         if wants_csv(request):
             # "Faculty Feedback.csv" — every matching row. Same visibility
-            # rule as the list (own rows only without a view_all key).
+            # rule as the list (own rows only without an audit key).
             def rows():
                 for a in (qs.select_related("auditor_reviewed_by")
                           .order_by("-year", "-quarter", "faculty__first_name")
@@ -1356,6 +1388,7 @@ class FacultySelfAppraisalListCreateView(APIView):
                     rb = a.auditor_reviewed_by
                     yield [
                         a.faculty.emp_code, a.faculty.full_name,
+                        a.given_by.full_name if a.given_by_id else "",
                         a.year, a.get_quarter_display(),
                         a.achievements, a.challenges, a.plans,
                         a.green_flags, a.red_flags,
@@ -1364,40 +1397,55 @@ class FacultySelfAppraisalListCreateView(APIView):
                         fmt_date(a.created_at),
                     ]
             return csv_response("Faculty Feedback.csv", [
-                "Emp Code", "Faculty", "Year", "Quarter", "Achievements",
-                "Challenges", "Plans", "Stars", "Red flags",
+                "Emp Code", "Faculty", "Given by", "Year", "Quarter",
+                "Achievements", "Challenges", "Plans", "Stars", "Red flags",
                 "Auditor remarks", "Reviewed on", "Reviewed by", "Submitted on",
             ], rows())
-        return Response(FacultySelfAppraisalSerializer(qs[:500], many=True).data)
+        return Response(FacultyFeedbackSerializer(qs[:500], many=True).data)
 
     def post(self, request):
         u = request.user
-        s = FacultySelfAppraisalSerializer(data=request.data)
+        if not (u.is_superuser or has_perm(u, "audit.faculty_feedback.submit")):
+            return Response({"detail": "Permission denied."},
+                            status=http.HTTP_403_FORBIDDEN)
+        s = FacultyFeedbackSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         emp = _emp_of(u)
         target = s.validated_data["faculty"]
-        is_own = bool(emp and emp.id == target.id)
-        if not (u.is_superuser
-                or (is_own and has_perm(u, "audit.self_appraisal.submit"))):
-            return Response({"detail": "You can only submit your own appraisal."},
-                            status=http.HTTP_403_FORBIDDEN)
-        s.save(submitted_by=u)
+        if emp is None and not u.is_superuser:
+            return Response(
+                {"detail": "Your account is not linked to an employee record."},
+                status=http.HTTP_403_FORBIDDEN)
+        if emp is not None and emp.id == target.id:
+            return Response({"faculty": "You cannot give feedback on yourself."},
+                            status=http.HTTP_400_BAD_REQUEST)
+        if not target.is_teaching:
+            return Response({"faculty": "Feedback is given on teaching staff only."},
+                            status=http.HTTP_400_BAD_REQUEST)
+        if FacultyFeedback.objects.filter(
+                faculty=target, year=s.validated_data["year"],
+                quarter=s.validated_data["quarter"], given_by=emp).exists():
+            return Response(
+                {"detail": "You have already given feedback on this faculty "
+                           "member for that quarter."},
+                status=http.HTTP_400_BAD_REQUEST)
+        s.save(submitted_by=u, given_by=emp)
         return Response(s.data, status=http.HTTP_201_CREATED)
 
 
-class SelfAppraisalReviewView(APIView):
+class FacultyFeedbackReviewView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
         u = request.user
-        if not (u.is_superuser or has_perm(u, "audit.self_appraisal.review")):
+        if not (u.is_superuser or has_perm(u, "audit.faculty_feedback.review")):
             return Response({"detail": "Permission denied."},
                             status=http.HTTP_403_FORBIDDEN)
         try:
-            obj = FacultySelfAppraisal.objects.get(pk=pk)
-        except FacultySelfAppraisal.DoesNotExist as e:
+            obj = FacultyFeedback.objects.get(pk=pk)
+        except FacultyFeedback.DoesNotExist as e:
             raise Http404 from e
-        s = SelfAppraisalReviewSerializer(data=request.data)
+        s = FacultyFeedbackReviewSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         obj.auditor_remarks = s.validated_data["auditor_remarks"]
         obj.auditor_reviewed_at = timezone.now()
@@ -1406,58 +1454,53 @@ class SelfAppraisalReviewView(APIView):
             "auditor_remarks", "auditor_reviewed_at",
             "auditor_reviewed_by", "updated_at",
         ])
-        return Response(FacultySelfAppraisalSerializer(obj).data)
+        return Response(FacultyFeedbackSerializer(obj).data)
 
 
-class FacultySelfAppraisalDetailView(APIView):
-    """Read / edit / delete one self-appraisal.
+class FacultyFeedbackDetailView(APIView):
+    """Read / edit / delete one feedback entry.
 
-    The author may revise their own until an auditor has reviewed it —
-    after that, changing it needs `edit_any`, so a reviewed appraisal
-    cannot be rewritten under the reviewer. Same rule as course-end.
+    The HOD who wrote it may revise it until an auditor has reviewed it —
+    after that, changing it needs `edit_any`, so a reviewed entry cannot
+    be rewritten under the reviewer. Same rule as course-end.
     """
 
     permission_classes = [IsAuthenticated]
 
     def _obj(self, pk):
         try:
-            return FacultySelfAppraisal.objects.select_related(
-                "faculty").get(pk=pk)
-        except FacultySelfAppraisal.DoesNotExist as e:
+            return FacultyFeedback.objects.select_related(
+                "faculty", "given_by").get(pk=pk)
+        except FacultyFeedback.DoesNotExist as e:
             raise Http404 from e
-
-    def _is_own(self, user, obj) -> bool:
-        emp = _emp_of(user)
-        return bool(emp and obj.faculty_id == emp.id)
 
     def get(self, request, pk):
         obj = self._obj(pk)
         u = request.user
-        own = self._is_own(u, obj)
-        if not (has_perm(u, "audit.self_appraisal.view_all")
-                or has_perm(u, "audit.self_appraisal.edit_any")
-                or has_perm(u, "audit.self_appraisal.delete_any")
-                or (own and has_perm(u, "audit.self_appraisal.view_own"))):
+        if not (_ff_can_see_all(u)
+                or (_ff_is_author(u, obj)
+                    and (has_perm(u, "audit.faculty_feedback.submit")
+                         or has_perm(u, "audit.faculty_feedback.view_own")))):
             return Response({"detail": "Permission denied."},
                             status=http.HTTP_403_FORBIDDEN)
-        return Response(FacultySelfAppraisalSerializer(obj).data)
+        return Response(FacultyFeedbackSerializer(obj).data)
 
     def patch(self, request, pk):
         obj = self._obj(pk)
         u = request.user
         own_and_unreviewed = (
-            self._is_own(u, obj)
+            _ff_is_author(u, obj)
             and obj.auditor_reviewed_at is None
-            and has_perm(u, "audit.self_appraisal.submit")
+            and has_perm(u, "audit.faculty_feedback.submit")
         )
-        if not (own_and_unreviewed
-                or has_perm(u, "audit.self_appraisal.edit_any")):
+        if not (own_and_unreviewed or u.is_superuser
+                or has_perm(u, "audit.faculty_feedback.edit_any")):
             return Response(
-                {"detail": "You can only revise your own appraisal before "
+                {"detail": "You can only revise feedback you gave, before "
                            "it has been reviewed."},
                 status=http.HTTP_403_FORBIDDEN,
             )
-        s = FacultySelfAppraisalSerializer(obj, data=request.data, partial=True)
+        s = FacultyFeedbackSerializer(obj, data=request.data, partial=True)
         s.is_valid(raise_exception=True)
         s.save()
         return Response(s.data)
@@ -1466,14 +1509,14 @@ class FacultySelfAppraisalDetailView(APIView):
         obj = self._obj(pk)
         u = request.user
         own_and_unreviewed = (
-            self._is_own(u, obj)
+            _ff_is_author(u, obj)
             and obj.auditor_reviewed_at is None
-            and has_perm(u, "audit.self_appraisal.submit")
+            and has_perm(u, "audit.faculty_feedback.submit")
         )
-        if not (own_and_unreviewed
-                or has_perm(u, "audit.self_appraisal.delete_any")):
+        if not (own_and_unreviewed or u.is_superuser
+                or has_perm(u, "audit.faculty_feedback.delete_any")):
             return Response(
-                {"detail": "You can only delete your own appraisal before "
+                {"detail": "You can only delete feedback you gave, before "
                            "it has been reviewed."},
                 status=http.HTTP_403_FORBIDDEN,
             )
@@ -1647,8 +1690,11 @@ class LiveFacultyTrackingView(APIView):
         if not _can_view_live_faculty(request.user):
             return Response({"detail": "Permission denied."},
                             status=http.HTTP_403_FORBIDDEN)
-        d = parse_date(request.query_params.get("date") or "") or None
-        return Response(live_faculty_tracking(on_date=d))
+        p = request.query_params
+        d = parse_date(p.get("date") or "") or None
+        return Response(live_faculty_tracking(
+            on_date=d, campus=_int(p, "campus"), employee=_int(p, "employee"),
+        ))
 
 
 class TimetableAdherenceView(APIView):
