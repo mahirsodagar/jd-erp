@@ -660,8 +660,19 @@ class Lesson(models.Model):
     batch = models.ForeignKey(
         "master.Batch", on_delete=models.PROTECT, related_name="lessons",
     )
-    # Core plan content.
-    unit = models.CharField(max_length=200)
+    # Core plan content. The plan is for ONE subject of the batch's
+    # program (2026-12-01, replaces the free-text "Unit"). `unit` is kept
+    # only so rows created before the subject picker still have a title;
+    # new lessons must carry `subject`.
+    subject = models.ForeignKey(
+        "master.Subject", on_delete=models.PROTECT, related_name="lessons",
+        null=True, blank=True,
+        help_text="Subject this plan covers; from the batch's program.",
+    )
+    unit = models.CharField(
+        max_length=200, blank=True,
+        help_text="Legacy free-text title; superseded by `subject`.",
+    )
     assignment = models.TextField(
         help_text="The assignment / work described in this lesson plan.",
     )
@@ -725,7 +736,14 @@ class Lesson(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.unit} ({self.batch.short_name or self.batch_id})"
+        return f"{self.title} ({self.batch.short_name or self.batch_id})"
+
+    @property
+    def title(self) -> str:
+        """Subject name for new rows; the legacy Unit text otherwise."""
+        if self.subject_id and self.subject:
+            return self.subject.name
+        return self.unit
 
     @property
     def overall_status(self) -> str:

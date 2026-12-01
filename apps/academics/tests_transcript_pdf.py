@@ -114,17 +114,18 @@ class TranscriptPdfTests(TestCase):
     # --- grading ---------------------------------------------------------
 
     def test_grade_bands(self):
-        """Transcript = the client's 2026-11-27 eight-band scale (P is
-        exactly 40 %); marks card keeps the legacy bands."""
+        """Both documents use the client's eight-band scale (P is
+        exactly 40 %) since the 2026-12-01 templates."""
+        self.assertIs(MARKS_CARD_SCALE, TRANSCRIPT_SCALE)
         self.assertEqual(grade_for(78, TRANSCRIPT_SCALE), "A")
-        self.assertEqual(grade_for(78, MARKS_CARD_SCALE), "A")
+        self.assertEqual(grade_for(78), "A")
         self.assertEqual(grade_for(100, TRANSCRIPT_SCALE), "O")
         self.assertEqual(grade_for(80, TRANSCRIPT_SCALE), "A+")
         self.assertEqual(grade_for(49, TRANSCRIPT_SCALE), "C")
         self.assertEqual(grade_for(41, TRANSCRIPT_SCALE), "C")
         self.assertEqual(grade_for(40, TRANSCRIPT_SCALE), "P")
         self.assertEqual(grade_for(39, TRANSCRIPT_SCALE), "F")
-        self.assertEqual(grade_for(44, MARKS_CARD_SCALE), "F")
+        self.assertEqual(grade_for(44, MARKS_CARD_SCALE), "C")
         self.assertEqual(grade_for(None, MARKS_CARD_SCALE), "NA")
 
     def test_year_of_semester(self):
@@ -160,14 +161,28 @@ class TranscriptPdfTests(TestCase):
         self.assertIsNone(sem2["CORE"]["score"])
         self.assertEqual(sem2["CORE"]["grade"], "NA")
 
-    def test_marks_card_document_is_flat(self):
+    def test_marks_card_document_shares_the_transcript_data(self):
         doc = marks_card_document(self.student)
         self.assertEqual(doc["batch_name"], "BD1")
         self.assertEqual(doc["academic_year"], "26-27")
-        rows = {(r["subject_code"], r["grade"]) for r in doc["rows"]}
-        self.assertEqual(rows, {("CORE", "A"), ("THEO", "C"), ("DRAW", "A+"),
+        self.assertEqual(doc["year_label"], "2026 - 2027")
+        # No duration on the program: a 2-semester program spans a year.
+        self.assertEqual(doc["program_span"], "2026 - 2027")
+        rows = {(r["subject_code"], r["grade"])
+                for y in doc["years"] for s in y["semesters"] for r in s["rows"]}
+        self.assertEqual(rows, {("CORE", "A"), ("THEO", "B"), ("DRAW", "O"),
                                 ("CORE", "NA")})
+        self.assertEqual([b["semester_number"] for b in doc["boxes"]], [1, 2])
         self.assertNotIn("attendance_pct", doc)
+
+    def test_program_span_from_duration(self):
+        program = self.core.program
+        program.duration_months = 36
+        program.save(update_fields=["duration_months"])
+        self.assertEqual(transcript_document(self.student)["program_span"],
+                         "2026 - 2029")
+        program.duration_months = None
+        program.save(update_fields=["duration_months"])
 
     def test_no_attendance_on_either_document(self):
         """Client, 2026-11-25: no attendance column or total anywhere."""
@@ -183,24 +198,39 @@ class TranscriptPdfTests(TestCase):
                     render_marks_card_pdf(self.student)):
             self.assertTrue(pdf.startswith(b"%PDF"))
 
-    def test_transcript_uses_the_framed_template(self):
-        """234 x 321 mm sheet, one page for two semesters, and the
-        template's title / signature block text present."""
+    def test_transcript_is_one_trim_sheet_for_every_semester(self):
+        """216 x 303 mm sheet, both semesters boxed on one page, and
+        the template's title / signature block text present."""
         pdf = render_transcript_pdf(self.student)
-        # fpdf2 writes the MediaBox in points: 234mm = 663.31pt, 321mm = 909.92pt.
+        # fpdf2 writes the MediaBox in points: 216mm = 612.28pt, 303mm = 858.90pt.
+        self.assertIn(b"/MediaBox [0 0 612.28 858.9", pdf)
+        self.assertEqual(pdf.count(b"/Type /Page\n"), 1)
+        text = _pdf_text(pdf)
+        for needle in ("ACADEMIC TRANSCRIPT", "B.DES", "SEMESTER 1",
+                       "SEMESTER 2", "GRADE SYSTEM", "Scrutinised by",
+                       "Suma M", "Principal", "Bangalore", "2026 - 2027",
+                       "Corporate Office"):
+            self.assertIn(needle, text, needle)
+        self.assertNotIn("STATEMENT OF MARKS", text)
+
+    def test_marks_card_is_the_framed_sheet_per_year(self):
+        pdf = render_marks_card_pdf(self.student)
+        # 234mm = 663.31pt, 321mm = 909.92pt.
         self.assertIn(b"/MediaBox [0 0 663.31 909.92]", pdf)
         self.assertEqual(pdf.count(b"/Type /Page\n"), 1)
         text = _pdf_text(pdf)
-        for needle in ("ACADEMIC ASSESSMENT RECORD", "B.DES", "SEMESTER 1",
+        for needle in ("STATEMENT OF MARKS", "B.DES - Year I", "SEMESTER 1",
                        "SEMESTER 2", "GRADE SYSTEM", "Scrutinised by",
-                       "Principal", "Bangalore"):
+                       "Suma M", "Principal", "Bangalore", "2026 - 2027"):
             self.assertIn(needle, text, needle)
+        self.assertNotIn("ACADEMIC TRANSCRIPT", text)
 
-    def test_one_sheet_per_year_of_study(self):
-        """Semesters 1..11 = six years = six sheets; `year=` picks one.
-        A semester the program defines but has nothing published yet
-        (12, paired with 11) still gets its box on the Year VI sheet;
-        a year with nothing published at all is skipped."""
+    def test_many_semesters(self):
+        """Marks card: semesters 1..11 = six years = six sheets; `year=`
+        picks one. A semester the program defines but has nothing
+        published yet (12, paired with 11) still gets its box on the
+        Year VI sheet; a year with nothing published at all is skipped.
+        Transcript: all twelve boxes, six a sheet, on two sheets."""
         program = self.core.program
         for n in range(3, 13):
             sem = Semester.objects.create(name=f"Sem {n}", number=n,
@@ -218,7 +248,10 @@ class TranscriptPdfTests(TestCase):
                     ia_max=D(40), ea_max=D(40), published=True)
         doc = transcript_document(self.student)
         self.assertEqual([y["year"] for y in doc["years"]], [1, 2, 3, 5, 6])
-        pdf = render_transcript_pdf(self.student)
+        self.assertEqual([b["semester_number"] for b in doc["boxes"]],
+                         list(range(1, 13)))
+
+        pdf = render_marks_card_pdf(self.student)
         self.assertEqual(pdf.count(b"/Type /Page\n"), 5)
         text = _pdf_text(pdf)
         self.assertIn("SEMESTER 11", text)
@@ -226,7 +259,7 @@ class TranscriptPdfTests(TestCase):
         self.assertIn("B.DES - Year VI", text)
         self.assertEqual(text.count("GRADE SYSTEM"), 5)
 
-        pdf = render_transcript_pdf(self.student, year=2)
+        pdf = render_marks_card_pdf(self.student, year=2)
         self.assertEqual(pdf.count(b"/Type /Page\n"), 1)
         text = _pdf_text(pdf)
         self.assertIn("B.DES - Year II", text)
@@ -234,17 +267,27 @@ class TranscriptPdfTests(TestCase):
         self.assertIn("SEMESTER 4", text)
         self.assertNotIn("SEMESTER 1\n", text)
         with self.assertRaises(NoTranscriptYear):
-            render_transcript_pdf(self.student, year=4)
+            render_marks_card_pdf(self.student, year=4)
 
-    def test_year_query_param_on_the_endpoint(self):
+        pdf = render_transcript_pdf(self.student)
+        self.assertEqual(pdf.count(b"/Type /Page\n"), 2)
+        text = _pdf_text(pdf)
+        for n in range(1, 13):
+            self.assertIn(f"SEMESTER {n}", text)
+        self.assertEqual(text.count("ACADEMIC TRANSCRIPT"), 2)
+
+    def test_year_query_param_on_the_marks_card_endpoint(self):
         c = APIClient()
         c.force_authenticate(self.admin)
-        url = reverse("transcript-student-pdf", args=[self.student.pk])
+        url = reverse("marks-card-student-pdf", args=[self.student.pk])
         r = c.get(url, {"year": 1})
         self.assertEqual(r.status_code, 200)
-        self.assertIn("Year_I", r["Content-Disposition"])
+        self.assertIn("Statement_of_Marks_Year_I", r["Content-Disposition"])
         self.assertEqual(c.get(url, {"year": 2}).status_code, 404)
         self.assertEqual(c.get(url, {"year": "x"}).status_code, 400)
+        # The transcript ignores `year`.
+        url = reverse("transcript-student-pdf", args=[self.student.pk])
+        self.assertEqual(c.get(url, {"year": 2}).status_code, 200)
 
     # --- endpoints -------------------------------------------------------
 

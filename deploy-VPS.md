@@ -627,3 +627,12 @@ random segment (e.g. `ADMIN_URL_PATH=ops-7f3a9c/`) and add 2FA
   check (bad keys are throttled too).
 - New auditlog coverage: OtherFee, PaymentOrder status, EntranceExam(+Attempt),
   DailyReportAccess, RelievingManager, Role permissions/users m2m, User.campuses.
+
+## 17. Lesson plans: Subject replaces Unit (2026-12-01)
+
+- `manage.py migrate` — `academics.0019_lesson_subject` adds nullable
+  `Lesson.subject` (FK → `master.Subject`) and makes `unit` optional.
+- Rows created before this keep their Unit text as the title; new plans
+  must pick a Subject from the batch's program (serializer enforces it).
+- List endpoint gained `campus`, `program`, `subject` query filters. No
+  new permission keys.

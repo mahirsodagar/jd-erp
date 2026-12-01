@@ -1474,9 +1474,10 @@ class MyTranscriptView(APIView):
 # academic_report.php). Published marks only: these go to the student.
 
 def _transcript_pdf_response(student, kind: str, request=None) -> HttpResponse:
-    """`?year=N` on the transcript limits the PDF to that year of
-    study's sheet (the transcript is one sheet per year); without it
-    every year with published marks is included."""
+    """The transcript is one document for every semester. The marks
+    card (Statement of Marks) is one sheet per year of study: `?year=N`
+    limits it to that year's sheet; without it every year with
+    published marks is included."""
     from rest_framework.exceptions import ValidationError
 
     from .transcript_pdf import (
@@ -1485,8 +1486,6 @@ def _transcript_pdf_response(student, kind: str, request=None) -> HttpResponse:
 
     parts = []
     if kind == "marks-card":
-        pdf, label = render_marks_card_pdf(student), "Marks Card"
-    else:
         raw = (request.query_params.get("year") if request is not None else None) or ""
         year = None
         if raw:
@@ -1497,12 +1496,14 @@ def _transcript_pdf_response(student, kind: str, request=None) -> HttpResponse:
             if year < 1:
                 raise ValidationError({"year": "Must be 1 or more."})
         try:
-            pdf = render_transcript_pdf(student, year=year)
+            pdf = render_marks_card_pdf(student, year=year)
         except NoTranscriptYear as e:
             raise Http404(f"No published marks for Year {roman(year)}.") from e
-        label = "Academic Transcript"
+        label = "Statement of Marks"
         if year:
             parts.append(f"Year {roman(year)}")
+    else:
+        pdf, label = render_transcript_pdf(student), "Academic Transcript"
     resp = HttpResponse(pdf, content_type="application/pdf")
     name = (student.student_name or student.registration_number
             or student.application_form_id or student.pk)
@@ -2542,11 +2543,18 @@ class LessonListCreateView(APIView):
             return Response({"detail": "Permission denied."},
                             status=http.HTTP_403_FORBIDDEN)
         qs = Lesson.objects.select_related(
-            "batch", "hod", "class_mentor", "created_by",
+            "batch", "batch__program", "batch__campus", "subject",
+            "hod", "class_mentor", "created_by",
         )
         params = request.query_params
+        if v := params.get("campus"):
+            qs = qs.filter(batch__campus_id=v)
+        if v := params.get("program"):
+            qs = qs.filter(batch__program_id=v)
         if v := params.get("batch"):
             qs = qs.filter(batch_id=v)
+        if v := params.get("subject"):
+            qs = qs.filter(subject_id=v)
         if params.get("mine"):
             qs = qs.filter(created_by=u)
         if params.get("to_review"):
@@ -2589,7 +2597,8 @@ class LessonDetailView(APIView):
     def _obj(self, pk):
         try:
             return Lesson.objects.select_related(
-                "batch", "hod", "class_mentor", "created_by",
+                "batch", "batch__program", "batch__campus", "subject",
+                "hod", "class_mentor", "created_by",
             ).get(pk=pk)
         except Lesson.DoesNotExist as e:
             raise Http404 from e

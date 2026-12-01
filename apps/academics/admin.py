@@ -43,11 +43,13 @@ class AssignmentAdmin(admin.ModelAdmin):
 
 @admin.register(Lesson)
 class LessonAdmin(admin.ModelAdmin):
-    list_display = ("unit", "batch", "hod", "class_mentor",
+    list_display = ("title", "subject", "batch", "hod", "class_mentor",
                     "hod_status", "mentor_status", "created_at")
     list_filter = ("hod_status", "mentor_status", "batch")
-    search_fields = ("unit", "assignment", "batch__name")
-    autocomplete_fields = ("batch", "hod", "class_mentor", "created_by")
+    search_fields = ("unit", "subject__name", "subject__code",
+                     "assignment", "batch__name")
+    autocomplete_fields = ("subject", "batch", "hod", "class_mentor",
+                           "created_by")
     readonly_fields = ("hod_decided_at", "mentor_decided_at",
                        "created_at", "updated_at")
 

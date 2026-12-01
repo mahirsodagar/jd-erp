@@ -835,7 +835,7 @@ class LessonListView(APIView):
                       mentor_status=Lesson.ReviewStatus.APPROVED)
               .filter(Q(display_date__isnull=True)
                       | Q(display_date__lte=today))
-              .select_related("batch")
+              .select_related("batch", "subject")
               .order_by("-created_at"))
         return Response(PortalLessonSerializer(qs, many=True).data)
 

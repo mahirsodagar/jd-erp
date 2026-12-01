@@ -748,6 +748,22 @@ class LessonSerializer(serializers.ModelSerializer):
     """Staff-facing lesson plan, including both review states."""
 
     batch_name = serializers.CharField(source="batch.name", read_only=True)
+    program = serializers.IntegerField(source="batch.program_id", read_only=True)
+    program_name = serializers.CharField(
+        source="batch.program.name", read_only=True,
+    )
+    campus = serializers.IntegerField(source="batch.campus_id", read_only=True)
+    campus_name = serializers.CharField(
+        source="batch.campus.name", read_only=True,
+    )
+    subject_name = serializers.CharField(
+        source="subject.name", read_only=True, default="",
+    )
+    subject_code = serializers.CharField(
+        source="subject.code", read_only=True, default="",
+    )
+    # Subject name, or the legacy Unit text for rows older than the picker.
+    title = serializers.CharField(read_only=True)
     hod_name = serializers.CharField(source="hod.full_name", read_only=True)
     class_mentor_name = serializers.CharField(
         source="class_mentor.full_name", read_only=True,
@@ -762,6 +778,8 @@ class LessonSerializer(serializers.ModelSerializer):
         model = Lesson
         fields = [
             "id", "batch", "batch_name",
+            "program", "program_name", "campus", "campus_name",
+            "subject", "subject_name", "subject_code", "title",
             "unit", "assignment",
             "submission_due_date", "submission_due_desc",
             "hod", "hod_name", "class_mentor", "class_mentor_name",
@@ -782,9 +800,24 @@ class LessonSerializer(serializers.ModelSerializer):
         ]
 
     def validate(self, attrs):
+        inst = self.instance
+        # Subject is mandatory for new plans and must belong to the
+        # batch's program (legacy rows may still have only `unit`).
+        batch = attrs.get("batch", getattr(inst, "batch", None))
+        subject = attrs.get("subject", getattr(inst, "subject", None))
+        if "subject" in attrs or "batch" in attrs or inst is None:
+            if subject is None:
+                raise serializers.ValidationError(
+                    {"subject": "Pick a subject."},
+                )
+            if (batch is not None and subject.program_id is not None
+                    and subject.program_id != batch.program_id):
+                raise serializers.ValidationError({
+                    "subject": "This subject is not part of the batch's "
+                               "program.",
+                })
         # At least one form of submission deadline must be provided. On a
         # partial update, fall back to the instance's existing values.
-        inst = self.instance
         due_date = attrs.get(
             "submission_due_date",
             getattr(inst, "submission_due_date", None),
@@ -818,11 +851,16 @@ class PortalLessonSerializer(serializers.ModelSerializer):
     """Read-only lesson plan for students of an approved lesson's batch."""
 
     batch_name = serializers.CharField(source="batch.name", read_only=True)
+    subject_name = serializers.CharField(
+        source="subject.name", read_only=True, default="",
+    )
+    title = serializers.CharField(read_only=True)
 
     class Meta:
         model = Lesson
         fields = [
             "id", "batch", "batch_name",
+            "subject", "subject_name", "title",
             "unit", "assignment",
             "submission_due_date", "submission_due_desc",
             "module_project", "module_project_due",
