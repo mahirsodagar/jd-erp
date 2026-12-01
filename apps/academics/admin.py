@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from .models import (
     AlumniRecord, Assignment, AssignmentSubmission, Attendance, Certificate,
-    Lesson, MarksEntry, ScheduleSlot,
+    Lesson, LessonReviewLog, MarksEntry, ScheduleSlot,
 )
 
 
@@ -52,6 +52,15 @@ class LessonAdmin(admin.ModelAdmin):
                            "created_by")
     readonly_fields = ("hod_decided_at", "mentor_decided_at",
                        "created_at", "updated_at")
+
+
+@admin.register(LessonReviewLog)
+class LessonReviewLogAdmin(admin.ModelAdmin):
+    list_display = ("lesson", "revision", "role", "action", "actor",
+                    "created_at")
+    list_filter = ("role", "action")
+    autocomplete_fields = ("lesson", "actor")
+    readonly_fields = ("created_at",)
 
 
 @admin.register(AssignmentSubmission)

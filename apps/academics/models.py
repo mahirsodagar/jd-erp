@@ -645,11 +645,13 @@ class TestResponse(models.Model):
 
 class Lesson(models.Model):
     """A faculty-authored lesson plan for a batch. Goes through a
-    two-reviewer approval workflow (HOD + Class Mentor); only when BOTH
-    approve does it become visible to students of the batch.
+    SEQUENTIAL two-reviewer approval workflow: the HOD decides first and
+    the P/VP/AM (field `class_mentor`) only after the HOD approved. Once
+    both approve the plan is locked; an admin holding
+    `academics.lesson.reopen` can send it back for another round.
 
-    Similar in spirit to Assignment, but the value is the plan itself
-    (unit, projects, schedule) rather than per-student submissions."""
+    Staff-only (2026-12-01): students never see lesson plans. Every
+    submission / decision / reopen is logged in LessonReviewLog."""
 
     class ReviewStatus(models.TextChoices):
         PENDING = "PENDING", "Pending"
@@ -698,10 +700,6 @@ class Lesson(models.Model):
     module_project_due = models.DateField(null=True, blank=True)
     sem_end_project = models.TextField(blank=True)
     sem_end_project_due = models.DateField(null=True, blank=True)
-    display_date = models.DateField(
-        null=True, blank=True,
-        help_text="When set, students only see the lesson on/after this date.",
-    )
     visits_workshops = models.TextField(
         blank=True,
         help_text="Visits / workshops / seminars, if any.",
@@ -721,6 +719,13 @@ class Lesson(models.Model):
     )
     mentor_remarks = models.TextField(blank=True)
     mentor_decided_at = models.DateTimeField(null=True, blank=True)
+
+    # Resubmission tracking (2026-12-01). `revision` starts at 1 and goes
+    # up each time the author edits a plan that already had at least one
+    # decision, which sends both reviews back to PENDING. Reviewers see
+    # "Resubmitted" instead of "New" when revision > 1.
+    revision = models.PositiveIntegerField(default=1)
+    resubmitted_at = models.DateTimeField(null=True, blank=True)
 
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True,
@@ -763,13 +768,63 @@ class Lesson(models.Model):
         return "SUBMITTED"
 
     @property
-    def is_visible_to_students(self) -> bool:
-        from django.utils import timezone
-        if self.overall_status != "APPROVED":
-            return False
-        if self.display_date and self.display_date > timezone.localdate():
-            return False
-        return True
+    def is_locked(self) -> bool:
+        """Approved by both reviewers ⇒ content is frozen (no edits)."""
+        return self.overall_status == "APPROVED"
+
+    @property
+    def has_any_decision(self) -> bool:
+        s = self.ReviewStatus
+        return (self.hod_status != s.PENDING
+                or self.mentor_status != s.PENDING)
+
+    @property
+    def mentor_can_review(self) -> bool:
+        """Sequential review: the P/VP/AM slot opens only after the HOD
+        approved and while the P/VP/AM has not decided yet."""
+        s = self.ReviewStatus
+        return (self.hod_status == s.APPROVED
+                and self.mentor_status == s.PENDING)
+
+
+class LessonReviewLog(models.Model):
+    """Append-only timeline of a lesson plan: every submission,
+    resubmission, reviewer decision and admin reopen, with the revision
+    it happened on. Lesson.hod_remarks / mentor_remarks hold only the
+    latest round; this keeps them all."""
+
+    class Action(models.TextChoices):
+        SUBMITTED = "SUBMITTED", "Submitted"
+        RESUBMITTED = "RESUBMITTED", "Resubmitted"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+        IMPROVE = "IMPROVE", "Needs improvement"
+        REOPENED = "REOPENED", "Reopened for edit"
+
+    class Role(models.TextChoices):
+        AUTHOR = "AUTHOR", "Author"
+        HOD = "HOD", "HOD"
+        MENTOR = "MENTOR", "P/VP/AM"
+        ADMIN = "ADMIN", "Admin"
+
+    lesson = models.ForeignKey(
+        Lesson, on_delete=models.CASCADE, related_name="review_logs",
+    )
+    revision = models.PositiveIntegerField()
+    role = models.CharField(max_length=8, choices=Role.choices)
+    action = models.CharField(max_length=12, choices=Action.choices)
+    remarks = models.TextField(blank=True)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="lesson_review_logs",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("created_at", "id")
+
+    def __str__(self):
+        return f"{self.lesson_id} r{self.revision} {self.role} {self.action}"
 
 
 # === Closing Report — batch-closure awards / portfolio / remarks =====

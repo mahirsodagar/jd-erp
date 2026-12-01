@@ -42,7 +42,7 @@ from .timetable_notify import (
 from .serializers import (
     AlumniRecordSerializer, AlumniSelfUpdateSerializer,
     AssignmentSerializer, AssignmentSubmissionSerializer,
-    LessonSerializer, LessonReviewSerializer,
+    LessonSerializer, LessonReviewSerializer, LessonReopenSerializer,
     AttendanceSerializer, BulkMarkAttendanceSerializer,
     BulkWeeklyPublishSerializer, CertificateIssueSerializer,
     CertificateRejectSerializer, CertificateRequestSerializer,
@@ -2532,6 +2532,52 @@ def _lesson_roles_for(user, lesson) -> set:
     return roles
 
 
+def _to_review_q(u):
+    """Plans whose open slot is this user's. Sequential review: the
+    P/VP/AM slot counts only once the HOD approved. Returns a Q that
+    matches nothing when the user reviews nothing."""
+    from django.db.models import Q
+    S = Lesson.ReviewStatus
+    hod_open = Q(hod_status=S.PENDING)
+    mentor_open = Q(hod_status=S.APPROVED, mentor_status=S.PENDING)
+    cond = Q()
+    emp = getattr(u, "employee", None)
+    if emp is not None:
+        cond |= Q(hod_id=emp.id) & hod_open
+        cond |= Q(class_mentor_id=emp.id) & mentor_open
+    if u.is_superuser or has_perm(u, "academics.lesson.edit_any"):
+        cond |= hod_open | mentor_open
+    return cond if cond.children else Q(pk__in=[])
+
+
+def _lesson_scope_qs(u):
+    """Lessons this user may list: campus-scoped unless view_all."""
+    qs = Lesson.objects.all()
+    if not has_perm(u, "academics.lesson.view_all"):
+        qs = qs.filter(batch__campus__in=u.campuses.all())
+    return qs
+
+
+class LessonSummaryView(APIView):
+    """Dashboard counts: plans awaiting MY review, and MY plans that
+    came back Rejected / Needs improvement."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        u = request.user
+        S = Lesson.ReviewStatus
+        to_review = 0
+        if has_perm(u, "academics.lesson.view"):
+            to_review = _lesson_scope_qs(u).filter(_to_review_q(u)).count()
+        from django.db.models import Q
+        needs_attention = Lesson.objects.filter(created_by=u).filter(
+            Q(hod_status__in=[S.REJECTED, S.IMPROVE])
+            | Q(mentor_status__in=[S.REJECTED, S.IMPROVE])
+        ).count()
+        return Response({"to_review": to_review,
+                         "needs_attention": needs_attention})
+
+
 class LessonListCreateView(APIView):
     """Faculty/staff: list + create lesson plans. Students read approved
     lessons via `/api/portal/lessons/`."""
@@ -2558,18 +2604,7 @@ class LessonListCreateView(APIView):
         if params.get("mine"):
             qs = qs.filter(created_by=u)
         if params.get("to_review"):
-            from django.db.models import Q
-            cond = Q()
-            emp = getattr(u, "employee", None)
-            if emp is not None:
-                cond |= Q(hod_id=emp.id,
-                          hod_status=Lesson.ReviewStatus.PENDING)
-                cond |= Q(class_mentor_id=emp.id,
-                          mentor_status=Lesson.ReviewStatus.PENDING)
-            if u.is_superuser or has_perm(u, "academics.lesson.edit_any"):
-                cond |= (Q(hod_status=Lesson.ReviewStatus.PENDING)
-                         | Q(mentor_status=Lesson.ReviewStatus.PENDING))
-            qs = qs.filter(cond) if cond.children else qs.none()
+            qs = qs.filter(_to_review_q(u))
 
         # Campus scope for non-privileged users. No longer widened by
         # the Slot module's `academics.schedule.view_all`.
@@ -2587,8 +2622,10 @@ class LessonListCreateView(APIView):
                             status=http.HTTP_403_FORBIDDEN)
         s = LessonSerializer(data=request.data)
         s.is_valid(raise_exception=True)
-        s.save(created_by=request.user)
-        return Response(s.data, status=http.HTTP_201_CREATED)
+        lesson = s.save(created_by=request.user)
+        lesson_service.submit_lesson(lesson=lesson, actor=request.user)
+        return Response(LessonSerializer(lesson).data,
+                        status=http.HTTP_201_CREATED)
 
 
 class LessonDetailView(APIView):
@@ -2613,7 +2650,8 @@ class LessonDetailView(APIView):
                     and (has_perm(u, "academics.lesson.view_all")
                          or u.campuses.filter(pk=lesson.batch.campus_id).exists()))):
             raise Http404
-        return Response(LessonSerializer(lesson).data)
+        return Response(
+            LessonSerializer(lesson, context={"with_history": True}).data)
 
     def patch(self, request, pk):
         lesson = self._obj(pk)
@@ -2621,14 +2659,22 @@ class LessonDetailView(APIView):
                 or has_perm(request.user, "academics.lesson.edit_any")):
             return Response({"detail": "Permission denied."},
                             status=http.HTTP_403_FORBIDDEN)
+        # Approved by both reviewers ⇒ frozen, for everyone.
+        try:
+            lesson_service.ensure_editable(lesson)
+        except lesson_service.LessonStateError as e:
+            return Response({"detail": str(e)},
+                            status=http.HTTP_400_BAD_REQUEST)
         s = LessonSerializer(lesson, data=request.data, partial=True)
         s.is_valid(raise_exception=True)
         s.save()
         # Editing the plan invalidates prior reviews — send it back for
-        # a fresh decision from both reviewers.
-        lesson_service.reset_reviews(lesson=lesson)
+        # a fresh decision from both reviewers (counts as a resubmission
+        # when a decision had already been recorded).
+        lesson_service.reset_reviews(lesson=lesson, actor=request.user)
         lesson.refresh_from_db()
-        return Response(LessonSerializer(lesson).data)
+        return Response(
+            LessonSerializer(lesson, context={"with_history": True}).data)
 
     def delete(self, request, pk):
         lesson = self._obj(pk)
@@ -2636,8 +2682,42 @@ class LessonDetailView(APIView):
                 or has_perm(request.user, "academics.lesson.delete_any")):
             return Response({"detail": "Permission denied."},
                             status=http.HTTP_403_FORBIDDEN)
+        # Approved plans are permanent (reopen instead).
+        try:
+            lesson_service.ensure_deletable(lesson)
+        except lesson_service.LessonStateError as e:
+            return Response({"detail": str(e)},
+                            status=http.HTTP_400_BAD_REQUEST)
         lesson.delete()
         return Response(status=http.HTTP_204_NO_CONTENT)
+
+
+class LessonReopenView(APIView):
+    """Admin unlock of an approved plan (key academics.lesson.reopen)."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if not has_perm(request.user, "academics.lesson.reopen"):
+            return Response({"detail": "Permission denied."},
+                            status=http.HTTP_403_FORBIDDEN)
+        try:
+            lesson = Lesson.objects.select_related(
+                "batch", "subject", "hod", "class_mentor", "created_by",
+            ).get(pk=pk)
+        except Lesson.DoesNotExist as e:
+            raise Http404 from e
+        s = LessonReopenSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        try:
+            lesson_service.reopen_lesson(
+                lesson=lesson, actor=request.user,
+                remarks=s.validated_data.get("remarks", ""),
+            )
+        except lesson_service.LessonStateError as e:
+            return Response({"detail": str(e)},
+                            status=http.HTTP_400_BAD_REQUEST)
+        return Response(
+            LessonSerializer(lesson, context={"with_history": True}).data)
 
 
 class LessonReviewView(APIView):
@@ -2647,7 +2727,7 @@ class LessonReviewView(APIView):
     def post(self, request, pk):
         try:
             lesson = Lesson.objects.select_related(
-                "batch", "hod", "class_mentor",
+                "batch", "subject", "hod", "class_mentor", "created_by",
             ).get(pk=pk)
         except Lesson.DoesNotExist as e:
             raise Http404 from e
@@ -2668,7 +2748,8 @@ class LessonReviewView(APIView):
                 remarks=s.validated_data.get("remarks", ""),
                 reviewer=request.user,
             )
-        except ValueError as e:
+        except (ValueError, lesson_service.LessonStateError) as e:
             return Response({"detail": str(e)},
                             status=http.HTTP_400_BAD_REQUEST)
-        return Response(LessonSerializer(lesson).data)
+        return Response(
+            LessonSerializer(lesson, context={"with_history": True}).data)

@@ -16,10 +16,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.academics.models import (
-    Assignment, AssignmentSubmission, Attendance, Lesson, ScheduleSlot,
+    Assignment, AssignmentSubmission, Attendance, ScheduleSlot,
     Test, TestAttempt, TestQuestion, TestResponse,
 )
-from apps.academics.serializers import PortalLessonSerializer
 from apps.academics import test_service as test_svc
 from apps.admissions.models import Student, StudentDocument
 from apps.admissions.services import sync_portal_password
@@ -808,36 +807,6 @@ class AppointmentCancelView(APIView):
             return Response({"detail": str(e)},
                             status=http.HTTP_400_BAD_REQUEST)
         return Response(PortalAppointmentSerializer(appt).data)
-
-
-# --- Lessons (read-only, approved plans for the student's batch) ---
-
-class LessonListView(APIView):
-    """Students/parents: approved lesson plans for the student's active
-    batches. Hidden until display_date when one is set."""
-
-    permission_classes = [IsStudentOrParent]
-
-    def get(self, request):
-        from django.db.models import Q
-
-        from apps.admissions.models import Enrollment
-        student = request.portal_ctx.student
-        batch_ids = list(
-            Enrollment.objects.filter(
-                student=student, status=Enrollment.Status.ACTIVE,
-            ).values_list("batch_id", flat=True)
-        )
-        today = timezone.localdate()
-        qs = (Lesson.objects
-              .filter(batch_id__in=batch_ids,
-                      hod_status=Lesson.ReviewStatus.APPROVED,
-                      mentor_status=Lesson.ReviewStatus.APPROVED)
-              .filter(Q(display_date__isnull=True)
-                      | Q(display_date__lte=today))
-              .select_related("batch", "subject")
-              .order_by("-created_at"))
-        return Response(PortalLessonSerializer(qs, many=True).data)
 
 
 class FeedbackOptionsView(APIView):

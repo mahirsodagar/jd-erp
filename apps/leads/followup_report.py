@@ -7,11 +7,17 @@ name / phone / campus / program and who logged it. Gated on its own key
 (own assigned leads unless `leads.lead.view_all`). Follow-ups on
 Enrolled / Inactive leads are left out unless `?include_closed=1`.
 
+A lead's *latest* follow-up is the one that counts for "due on <date>":
+once a newer follow-up pushes the next date out, the older one is
+superseded and no longer shows under the earlier date (2026-12-01).
+
 `due-today/` is the legacy "You have N leads to follow up today" banner:
-distinct leads with a follow-up due today, same scope.
+distinct leads ASSIGNED TO THE CALLER whose latest follow-up is due
+today — a manager with `view_all` does not get everyone's count, only
+the counsellor who has to make the call sees it (2026-12-01).
 """
 
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils.dateparse import parse_date
 from django.utils.timezone import now
 from rest_framework import status as http
@@ -29,6 +35,21 @@ PERM = "leads.followup.report"
 CLOSED = (Lead.Status.ENROLLED, Lead.Status.INACTIVE)
 
 
+def _superseded():
+    """Exists() — a newer follow-up on the same lead (later `created_at`,
+    or same instant and a higher id)."""
+    newer = LeadFollowup.objects.filter(lead=OuterRef("lead")).filter(
+        Q(created_at__gt=OuterRef("created_at"))
+        | Q(created_at=OuterRef("created_at"), id__gt=OuterRef("id"))
+    )
+    return Exists(newer)
+
+
+def latest_only(qs):
+    """Keep only each lead's latest follow-up."""
+    return qs.annotate(_superseded=_superseded()).filter(_superseded=False)
+
+
 def _scoped(request):
     """Follow-ups the caller may see, with the report's filters applied."""
     leads = filter_visible(Lead.objects.all(), request.user)
@@ -40,7 +61,9 @@ def _scoped(request):
     if p.get("include_closed") != "1":
         qs = qs.exclude(lead__status__in=CLOSED)
     if d := parse_date(p.get("next_date") or ""):
-        qs = qs.filter(next_followup_date=d)
+        # "Due on <date>" means the lead's CURRENT next date, so an older
+        # follow-up whose date was later pushed out must not show here.
+        qs = latest_only(qs).filter(next_followup_date=d)
     if d := parse_date(p.get("from") or ""):
         qs = qs.filter(created_at__date__gte=d)
     if d := parse_date(p.get("to") or ""):
@@ -114,8 +137,10 @@ class FollowupReportView(APIView):
 
 
 class FollowupsDueTodayView(APIView):
-    """`{"count": N}` — distinct leads (same scope) with a follow-up due
-    today, excluding closed leads."""
+    """`{"count": N}` — open leads ASSIGNED TO THE CALLER whose latest
+    follow-up is due today. Deliberately narrower than the report's
+    scope: the banner is for the counsellor who has to make the call, so
+    a `view_all` manager sees only their own, not everyone's."""
 
     permission_classes = [IsAuthenticated]
 
@@ -123,9 +148,10 @@ class FollowupsDueTodayView(APIView):
         if not _has_perm(request.user, PERM):
             return Response({"detail": "Permission denied."},
                             status=http.HTTP_403_FORBIDDEN)
-        leads = filter_visible(Lead.objects.all(), request.user)
-        count = (LeadFollowup.objects
-                 .filter(lead__in=leads, next_followup_date=now().date())
-                 .exclude(lead__status__in=CLOSED)
+        qs = (LeadFollowup.objects
+              .filter(lead__assign_to=request.user)
+              .exclude(lead__status__in=CLOSED))
+        count = (latest_only(qs)
+                 .filter(next_followup_date=now().date())
                  .values("lead_id").distinct().count())
         return Response({"count": count})

@@ -99,7 +99,32 @@ class FollowupReportTests(TestCase):
         r = c.get(reverse("report-followups"), {"output": "csv"})
         self.assertEqual(r.status_code, 200)
         self.assertIn("Followup_Report.csv", r["Content-Disposition"])
+        # The banner is for the counsellor who owns the lead: the manager
+        # holds view_all but no leads, so sees nothing to do today.
         r = c.get(reverse("report-followups-due-today"))
-        self.assertEqual(r.data, {"count": 1})  # Asha today; Chitra is closed
+        self.assertEqual(r.data, {"count": 0})
+        c.force_authenticate(self.c1)
+        self.assertEqual(c.get(reverse("report-followups-due-today")).data,
+                         {"count": 1})  # Asha today; Chitra is closed
         c.force_authenticate(self.c2)
+        self.assertEqual(c.get(reverse("report-followups-due-today")).data, {"count": 0})
+
+    def test_later_followup_supersedes_todays(self):
+        """Asha was due today, but a newer follow-up pushed her to next
+        week: she drops out of today's list and the banner count."""
+        today = date.today()
+        LeadFollowup.objects.create(lead=self.l1, followup_type="phone_call",
+                                    outcome_category="WARM", notes="busy, next week",
+                                    next_followup_date=today + timedelta(days=7),
+                                    created_by=self.c1)
+        r = self._get(self.manager, next_date=today.isoformat()).data
+        self.assertEqual([x["lead_name"] for x in r], [])
+        r = self._get(self.manager,
+                      next_date=(today + timedelta(days=7)).isoformat()).data
+        self.assertEqual([x["lead_name"] for x in r], ["Asha"])
+        # Without a date the report is still the full history.
+        r = self._get(self.c1).data
+        self.assertEqual(len(r), 2)
+        c = APIClient()
+        c.force_authenticate(self.c1)
         self.assertEqual(c.get(reverse("report-followups-due-today")).data, {"count": 0})

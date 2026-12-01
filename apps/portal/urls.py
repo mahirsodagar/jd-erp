@@ -10,7 +10,7 @@ from .views import (
     CoursewareSubjectsView,
     DashboardView, DocumentRequestListCreateView,
     FeedbackOptionsView,
-    LeaveListCreateView, LeaveMentorsView, LessonListView, MeView,
+    LeaveListCreateView, LeaveMentorsView, MeView,
     QualificationListCreateView, TestDetailView, TestListView,
     TestResultView, TestSubjectsView, TestSubmitView, TimetableView,
 )
@@ -77,8 +77,6 @@ urlpatterns = [
     path("appointments/<int:pk>/cancel/", AppointmentCancelView.as_view(),
          name="portal-appointment-cancel"),
 
-    # Lessons (approved lesson plans for the student's batch)
-    path("lessons/", LessonListView.as_view(), name="portal-lessons"),
 
     path("feedback/options/", FeedbackOptionsView.as_view(),
          name="portal-feedback-options"),

@@ -47,6 +47,8 @@ from .views import (
     LessonDetailView,
     LessonListCreateView,
     LessonReviewView,
+    LessonReopenView,
+    LessonSummaryView,
     MarksDetailView,
     MarksListCreateView,
     MarksPublishView,
@@ -155,9 +157,12 @@ urlpatterns = [
 
     # G.5 — Lessons (lesson plans + dual approval)
     path("lessons/", LessonListCreateView.as_view(), name="lesson-list-create"),
+    path("lessons/summary/", LessonSummaryView.as_view(), name="lesson-summary"),
     path("lessons/<int:pk>/", LessonDetailView.as_view(), name="lesson-detail"),
     path("lessons/<int:pk>/review/", LessonReviewView.as_view(),
          name="lesson-review"),
+    path("lessons/<int:pk>/reopen/", LessonReopenView.as_view(),
+         name="lesson-reopen"),
 
     path("marks/", MarksListCreateView.as_view(), name="marks-list-create"),
     path("marks/sheet/", MarksSheetView.as_view(), name="marks-sheet"),

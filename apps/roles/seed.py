@@ -375,6 +375,7 @@ CATALOGUE = [
     ("academics", "academics.lesson.create", "Create and edit my own lesson plans"),
     ("academics", "academics.lesson.edit_any", "Edit anyone's lesson plan"),
     ("academics", "academics.lesson.delete_any", "Delete anyone's lesson plan"),
+    ("academics", "academics.lesson.reopen", "Reopen an approved lesson plan for another round of review"),
 
     ("academics", "academics.marks.view", "See marks"),
     ("academics", "academics.marks.enter", "Enter and edit draft marks"),

@@ -13,7 +13,7 @@ from apps.master.models import (
 
 from .models import (
     AlumniRecord, Assignment, AssignmentSubmission, Attendance, Certificate,
-    Lesson, MarksEntry, ScheduleSlot,
+    Lesson, LessonReviewLog, MarksEntry, ScheduleSlot,
 )
 
 
@@ -769,10 +769,15 @@ class LessonSerializer(serializers.ModelSerializer):
         source="class_mentor.full_name", read_only=True,
     )
     overall_status = serializers.CharField(read_only=True)
-    is_visible_to_students = serializers.BooleanField(read_only=True)
-    created_by_name = serializers.CharField(
-        source="created_by.username", read_only=True, default="",
-    )
+    # Approved by both ⇒ frozen; the UI hides Edit and the API rejects it.
+    is_locked = serializers.BooleanField(read_only=True)
+    # Sequential review: P/VP/AM slot is open only after the HOD approved.
+    mentor_can_review = serializers.BooleanField(read_only=True)
+    # Person's name (account full name → Employee name → username), the
+    # same rule receipts use for "Issued by".
+    created_by_name = serializers.SerializerMethodField()
+    # Full timeline; only on the detail endpoint (context with_history).
+    history = serializers.SerializerMethodField()
 
     class Meta:
         model = Lesson
@@ -785,19 +790,33 @@ class LessonSerializer(serializers.ModelSerializer):
             "hod", "hod_name", "class_mentor", "class_mentor_name",
             "module_project", "module_project_due",
             "sem_end_project", "sem_end_project_due",
-            "display_date", "visits_workshops",
+            "visits_workshops",
             "hod_status", "hod_remarks", "hod_decided_at",
             "mentor_status", "mentor_remarks", "mentor_decided_at",
-            "overall_status", "is_visible_to_students",
+            "overall_status", "is_locked", "mentor_can_review",
+            "revision", "resubmitted_at",
             "created_by", "created_by_name", "created_at", "updated_at",
+            "history",
         ]
         read_only_fields = [
             "id", "batch_name", "hod_name", "class_mentor_name",
             "hod_status", "hod_remarks", "hod_decided_at",
             "mentor_status", "mentor_remarks", "mentor_decided_at",
-            "overall_status", "is_visible_to_students",
+            "overall_status", "is_locked", "mentor_can_review",
+            "revision", "resubmitted_at",
             "created_by", "created_by_name", "created_at", "updated_at",
+            "history",
         ]
+
+    def get_created_by_name(self, obj) -> str:
+        from apps.fees.services.pdf import user_display_name
+        return user_display_name(obj.created_by)
+
+    def get_history(self, obj):
+        if not self.context.get("with_history"):
+            return None
+        rows = obj.review_logs.select_related("actor", "actor__employee")
+        return LessonReviewLogSerializer(rows, many=True).data
 
     def validate(self, attrs):
         inst = self.instance
@@ -836,6 +855,22 @@ class LessonSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class LessonReviewLogSerializer(serializers.ModelSerializer):
+    """One line of a lesson plan's timeline."""
+
+    actor_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = LessonReviewLog
+        fields = ["id", "revision", "role", "action", "remarks",
+                  "actor", "actor_name", "created_at"]
+        read_only_fields = fields
+
+    def get_actor_name(self, obj) -> str:
+        from apps.fees.services.pdf import user_display_name
+        return user_display_name(obj.actor)
+
+
 class LessonReviewSerializer(serializers.Serializer):
     role = serializers.ChoiceField(choices=[("HOD", "HOD"),
                                             ("MENTOR", "Mentor")])
@@ -847,25 +882,6 @@ class LessonReviewSerializer(serializers.Serializer):
                                     max_length=2000)
 
 
-class PortalLessonSerializer(serializers.ModelSerializer):
-    """Read-only lesson plan for students of an approved lesson's batch."""
-
-    batch_name = serializers.CharField(source="batch.name", read_only=True)
-    subject_name = serializers.CharField(
-        source="subject.name", read_only=True, default="",
-    )
-    title = serializers.CharField(read_only=True)
-
-    class Meta:
-        model = Lesson
-        fields = [
-            "id", "batch", "batch_name",
-            "subject", "subject_name", "title",
-            "unit", "assignment",
-            "submission_due_date", "submission_due_desc",
-            "module_project", "module_project_due",
-            "sem_end_project", "sem_end_project_due",
-            "display_date", "visits_workshops",
-            "created_at",
-        ]
-        read_only_fields = fields
+class LessonReopenSerializer(serializers.Serializer):
+    remarks = serializers.CharField(required=False, allow_blank=True,
+                                    max_length=2000)
