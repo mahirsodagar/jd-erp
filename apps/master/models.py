@@ -202,17 +202,29 @@ class Campus(models.Model):
     city = models.CharField(max_length=80, blank=True)
     state = models.CharField(max_length=80, blank=True)
     # Printed on the back of student and staff ID cards (client,
-    # 2026-11-24: every centre's card must carry that centre's address).
-    # One line per row of the card; blank falls back to the Bengaluru
-    # block the 2026 reference cards were printed with.
+    # 2026-11-24: every centre's card must carry that centre's address)
+    # and, since 2026-12-02, as the letterhead address on fee receipts
+    # and the Fee Payment Schedule for students of this centre. One line
+    # per row; blank falls back to the institute's corporate block
+    # (`Institute.address`), which is also what the 2026 reference cards
+    # were printed with.
     address = models.TextField(
         blank=True,
-        help_text="Centre address as printed on ID cards, one line per row "
-                  "(2-3 short lines). Blank prints the head-office address.",
+        help_text="Centre address, one line per row (2-3 short lines). "
+                  "Printed on ID cards and as the letterhead on fee "
+                  "receipts / Fee Payment Schedule. Blank prints the "
+                  "institute's corporate address.",
     )
     phone = models.CharField(
         max_length=40, blank=True,
-        help_text="Centre contact number printed on ID cards.",
+        help_text="Centre contact number printed on ID cards and the "
+                  "receipt letterhead.",
+    )
+    gstin = models.CharField(
+        max_length=20, blank=True,
+        help_text="GSTIN of this centre, printed on fee receipts in place "
+                  "of the institute's (e.g. the Goa registration). Blank "
+                  "prints the institute's GSTIN.",
     )
     phone_alt = models.CharField(
         max_length=40, blank=True,

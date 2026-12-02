@@ -187,6 +187,15 @@ def _p(*paragraphs: str) -> str:
     return "".join(f"<p>{p}</p>" for p in paragraphs)
 
 
+#: Filled by apps/fees/notifications.py for the installment-due reminders.
+INSTALLMENT_DUE_VARS: tuple[Var, ...] = (
+    Var("Installment_Label", "Which installment (ordinal)", "2nd Installment", required=True),
+    Var("Installment_No", "Installment number", "2"),
+    Var("Amount", "Amount due (formatted)", "25000", required=True),
+    Var("Due_Date", "Due date", "15 Dec 2026", required=True),
+    Var("Days_Left", "Days until the due date", "7"),
+)
+
 _SIGN_ACCOUNTS = "Regards,<br>Accounts Office<br>{{Institute_Name}}"
 _SIGN_ADMISSIONS = "Regards,<br>Admissions Office<br>{{Institute_Name}}"
 _SIGN_HR = "Regards,<br>HR"
@@ -557,6 +566,36 @@ _TRIGGERS: list[Trigger] = [
             _SIGN_ACCOUNTS,
         ),
         attachments_note="Application fee receipt PDF",
+    ),
+    Trigger(
+        key="fees.installment_due_student.email", group="fees",
+        label="Installment due reminder — student",
+        description="Daily cron (notify_installments_due) finds an unpaid installment falling due in N days; goes out together with the DLT SMS.",
+        recipients="To the student's personal email. Reply-To: campus receipts inbox.",
+        variables=_vars(STUDENT_VARS, PROGRAM_VARS, INSTALLMENT_DUE_VARS),
+        default_subject="Fee reminder — {{Installment_Label}} of Rs. {{Amount}} due on {{Due_Date}}",
+        default_body=_p(
+            "Dear {{Student_Name}},",
+            "Your {{Installment_Label}} of Rs. {{Amount}} for the course {{Course_Name}} is due on {{Due_Date}}.",
+            "Registration no: {{Registration_No}}<br>Program: {{Program_Name}}<br>Campus: {{Campus_Name}}",
+            "Request you to kindly make the payment on time to avoid late-payment charges. Kindly ignore this mail if the payment is already made.",
+            _SIGN_ACCOUNTS,
+        ),
+    ),
+    Trigger(
+        key="fees.installment_due_parent.email", group="fees",
+        label="Installment due reminder — parent",
+        description="Same trigger as the student reminder; sent to the father's email, else the mother's.",
+        recipients="To the parent (father's email, else mother's). Reply-To: campus receipts inbox.",
+        variables=_vars(STUDENT_VARS, PROGRAM_VARS, INSTALLMENT_DUE_VARS),
+        default_subject="Fee reminder for {{Student_Name}} — {{Installment_Label}} due on {{Due_Date}}",
+        default_body=_p(
+            "Dear Parent,",
+            "The {{Installment_Label}} of Rs. {{Amount}} of your ward {{Student_Name}} ({{Registration_No}}) for the course {{Course_Name}} is due on {{Due_Date}}.",
+            "Program: {{Program_Name}}<br>Campus: {{Campus_Name}}",
+            "Request you to kindly make the payment on time to avoid late-payment charges. Kindly ignore this mail if the payment is already made.",
+            _SIGN_ACCOUNTS,
+        ),
     ),
     Trigger(
         key="fees.fee_link.email", group="fees",

@@ -200,7 +200,10 @@ key gates the menu entry and the page.
 
 Rendered on demand with fpdf2 and **never stored** — re-rendering is
 deterministic and includes the status flag, so a cancelled receipt is clearly
-watermarked. As elsewhere, text is transliterated to Latin-1 (`₹` → `INR `)
+watermarked. The letterhead block (`apps/common/pdf_theme.letterhead_lines`)
+prints the student's **campus** address, phone and GSTIN when
+`Campus.address` is filled (client 2026-12-02; the Fee Payment Schedule
+footer does the same), else the institute's corporate block. As elsewhere, text is transliterated to Latin-1 (`₹` → `INR `)
 because fpdf2's built-in Helvetica is Latin-1 only. To support full Unicode you
 would need to ship a TTF and register it with `pdf.add_font(...)`.
 
@@ -213,7 +216,7 @@ installment operation.
 | Trigger | Template keys | Fired by |
 |---|---|---|
 | A new ACTIVE receipt | `fees.installment_paid_student.sms`, `fees.installment_paid_parent.sms` | `post_save` signal on `FeeReceipt` (created only) |
-| Installment falling due | `fees.installment_due_student.sms`, `fees.installment_due_parent.sms` | `manage.py notify_installments_due` (cron) |
+| Installment falling due | `fees.installment_due_student.sms`, `fees.installment_due_parent.sms` + e-mails `fees.installment_due_student.email` (student_email), `fees.installment_due_parent.email` (father_email, else mother_email) | `manage.py notify_installments_due` (daily cron; one run covers every window in `FEE_DUE_REMINDER_DAYS`, default 7/3/1/0 days before due) |
 | Bulk campaign | `fees.bulk_reminder.sms` (no variables) | `manage.py notify_fee_bulk_reminder` (on demand) |
 | Receipt copy by email | `fees.receipt.email` → MSG91 template `student_invoice_copy` | Fee receipt flow |
 | Application-fee receipt | `fees.application_fee_receipt.email` → `application_fee_receipt` | |

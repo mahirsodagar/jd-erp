@@ -516,6 +516,14 @@ BULK_SMS_TEMPLATE_IDS = {
     ),
 }
 
+# Installment-due reminders (`manage.py notify_installments_due`, daily
+# cron): how many days BEFORE the due date each reminder goes out. Every
+# window fires SMS + e-mail to the student and the parent. 0 = on the
+# due date itself. One cron run covers all windows.
+FEE_DUE_REMINDER_DAYS = [
+    int(d) for d in env.list("FEE_DUE_REMINDER_DAYS", default=["7", "3", "1", "0"])
+]
+
 
 # --- SMS — MSG91 v5 flow API ------------------------------------------
 
@@ -905,7 +913,8 @@ EMAIL_REPLY_TO_POLICY = {
     "fees.receipt.email":                 "CAMPUS_RECEIPTS",
     "fees.application_fee_receipt.email": "CAMPUS_RECEIPTS",
     "fees.fee_link.email":                "CAMPUS_RECEIPTS",
-    "fees.installment_pending.email":     "CAMPUS_RECEIPTS",
+    "fees.installment_due_student.email": "CAMPUS_RECEIPTS",
+    "fees.installment_due_parent.email":  "CAMPUS_RECEIPTS",
 
     # Employee leave / comp-off → the leave department.
     "leaves.application_employee.email":         "HR_LEAVE",

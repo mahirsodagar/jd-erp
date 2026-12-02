@@ -55,7 +55,8 @@ class ActivityReportView(APIView):
 
 class InstructorLogView(APIView):
     """Per-faculty teaching activity. Split off `view_report` — it reads
-    as a performance view of a named colleague, not a class register."""
+    as a performance view of a named colleague, not a class register.
+    Newest first by default (like Activity); `?order=asc` flips it."""
 
     permission_classes = [IsAuthenticated]
 
@@ -66,6 +67,7 @@ class InstructorLogView(APIView):
         p = request.query_params
         return Response(reports.activity_report(
             instructor=pk,
+            order="asc" if p.get("order") == "asc" else "desc",
             from_date=parse_date(p.get("from") or "") or None,
             to_date=parse_date(p.get("to") or "") or None,
             academic_year=_int(p, "academic_year"),

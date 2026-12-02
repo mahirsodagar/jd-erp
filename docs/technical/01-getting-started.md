@@ -194,7 +194,7 @@ Other maintenance commands:
 | `backfill_employee_users` | Creates portal `User` accounts for employees that lack one |
 | `process_notifications` | Drains due `ScheduledNotification` rows — **must be on cron** |
 | `escalate_overdue_hot_leads` | Alerts on hot leads past their follow-up date |
-| `notify_installments_due` | Installment-due SMS to student + parent |
+| `notify_installments_due` | Installment-due SMS + e-mail to student + parent |
 | `notify_fee_bulk_reminder` | Bulk fee-reminder SMS campaign |
 | `send_test_mail` / `send_test_sms` / `send_test_wa` | One-shot transport smoke tests (also wrapped by `scripts/test-jd-*.sh`) |
 
@@ -208,10 +208,15 @@ be scheduled by the host's cron. At minimum:
 # notification (drip campaigns, visit reminders) never fires.
 */10 * * * *  cd /srv/jd-erp && venv/bin/python manage.py process_notifications
 
-# Daily, morning
+# Daily, morning. One run covers every reminder window in
+# settings.FEE_DUE_REMINDER_DAYS (default 7, 3, 1 and 0 days before the
+# due date), SMS + e-mail to student + parent.
 0 9 * * *     cd /srv/jd-erp && venv/bin/python manage.py notify_installments_due
 30 9 * * *    cd /srv/jd-erp && venv/bin/python manage.py escalate_overdue_hot_leads
 ```
+
+Override the windows per environment with `FEE_DUE_REMINDER_DAYS=7,1` in
+`.env`, or pass `--days 3,0` for a one-off run.
 
 `notify_fee_bulk_reminder` is a campaign — run it on demand, not on a schedule.
 

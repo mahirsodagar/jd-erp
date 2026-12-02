@@ -127,6 +127,17 @@ def _label_value(pdf: FPDF, label: str, value: str, *,
 
 # --- Header ------------------------------------------------------------
 
+def _receipt_campus(receipt):
+    """The centre whose address heads the receipt: the enrolment's
+    campus (the applicant's chosen campus for a pre-enrolment receipt),
+    else the student's. None when neither is known."""
+    enrollment = receipt.enrollment
+    campus = getattr(enrollment, "campus", None)
+    if campus is None:
+        campus = getattr(getattr(enrollment, "student", None), "campus", None)
+    return campus
+
+
 _LOGO_W, _LOGO_H = 42.0, 22.0
 # The JD School of Design stationery carries a noticeably larger logo
 # than the JD Institute one; its address sits opposite, so the extra
@@ -134,11 +145,12 @@ _LOGO_W, _LOGO_H = 42.0, 22.0
 _LOGO_W_RIGHT, _LOGO_H_RIGHT = 58.0, 30.0
 
 
-def _draw_letterhead(pdf: FPDF, institute) -> None:
+def _draw_letterhead(pdf: FPDF, institute, campus=None) -> None:
     """Logo top-left (42x22mm box on JD Institute, 58x30mm on JD School
     of Design), the billing block underneath it: left-aligned on the JD
     Institute stationery, right-aligned (with a wider gap before the
-    title) on the JD School of Design one."""
+    title) on the JD School of Design one. The block carries the
+    student's centre address when the campus has one on file."""
     top = 12.0
     right = prints_right(institute)
     logo_w, logo_h = (
@@ -161,6 +173,7 @@ def _draw_letterhead(pdf: FPDF, institute) -> None:
     text_bottom = draw_letterhead_block(
         pdf, institute, x=_MARGIN, y=logo_bottom + 3, width=_BODY_W,
         align="R" if right else "L", size=9, line_h=5.0, color=(0, 0, 0),
+        campus=campus,
     )
     pdf.set_y(text_bottom + (10 if right else 4))
 
@@ -278,7 +291,7 @@ def _draw_receipt_page(pdf: FPDF, receipt) -> None:
     student = enrollment.student
     institute = student.institute
 
-    _draw_letterhead(pdf, institute)
+    _draw_letterhead(pdf, institute, _receipt_campus(receipt))
 
     pdf.set_font(SERIF, "B", 12)
     pdf.cell(0, 8, "INVOICE", align="C", new_x="LMARGIN", new_y="NEXT")
@@ -599,6 +612,7 @@ def _draw_receipt_page_sd(pdf: FPDF, receipt) -> None:
     draw_letterhead_block(
         pdf, institute, x=_SD_LEFT, y=_SD_CORP_Y, width=_SD_CORP_RIGHT - _SD_LEFT,
         align="R", size=_SD_BODY, line_h=_SD_CORP_STEP, color=(0, 0, 0),
+        campus=_receipt_campus(receipt),
     )
 
     pdf.set_font(SERIF, "B", 9)

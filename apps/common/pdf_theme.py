@@ -116,36 +116,61 @@ def prints_right(institute) -> bool:
     )
 
 
-def letterhead_lines(institute) -> list[str]:
-    """Address block as printed: title, address lines, phone, email,
-    GSTIN. Every part is optional — a blank institute yields []."""
-    lines: list[str] = []
-    if getattr(institute, "letterhead_title", ""):
-        lines.append(institute.letterhead_title)
-    lines += [
+def _address_lines(obj) -> list[str]:
+    return [
         ln.strip()
-        for ln in (getattr(institute, "address", "") or "").splitlines()
+        for ln in (getattr(obj, "address", "") or "").splitlines()
         if ln.strip()
     ]
-    if getattr(institute, "phone", ""):
-        lines.append(f"M: {institute.phone}")
+
+
+def letterhead_lines(institute, campus=None) -> list[str]:
+    """Address block as printed: title, address lines, phone, email,
+    GSTIN. Every part is optional — a blank institute yields [].
+
+    With a `campus` that has an address on file (client 2026-12-02:
+    receipts and the Fee Payment Schedule carry the student's centre
+    address), the centre's address, phone and GSTIN replace the
+    institute's corporate ones; the institute's e-mail stays, and the
+    "Corporate Center" title is dropped since the block is no longer
+    the corporate one. A campus without an address falls back to the
+    institute block unchanged, so the legacy stationery keeps printing
+    until each centre's address is filled in."""
+    campus_lines = _address_lines(campus) if campus is not None else []
+    lines: list[str] = []
+    if campus_lines:
+        lines += campus_lines
+        phone = (getattr(campus, "phone", "") or "").strip() \
+            or (getattr(institute, "phone", "") or "")
+        gstin = (getattr(campus, "gstin", "") or "").strip() \
+            or (getattr(institute, "gstin", "") or "")
+    else:
+        if getattr(institute, "letterhead_title", ""):
+            lines.append(institute.letterhead_title)
+        lines += _address_lines(institute)
+        phone = getattr(institute, "phone", "") or ""
+        gstin = getattr(institute, "gstin", "") or ""
+    if phone:
+        lines.append(f"M: {phone}")
     if getattr(institute, "email", ""):
         lines.append(f"E: {institute.email}")
-    if getattr(institute, "gstin", ""):
-        lines.append(f"GSTIN: {institute.gstin}")
+    if gstin:
+        lines.append(f"GSTIN: {gstin}")
     return lines
 
 
 def draw_letterhead_block(pdf: FPDF, institute, *, x: float, y: float,
                           width: float = 90.0, align: str = "R",
                           size: float = 8.5, line_h: float | None = None,
-                          color: tuple[int, int, int] = (60, 60, 60)) -> float:
-    """Draw the address block at (x, y). Returns the y below it."""
+                          color: tuple[int, int, int] = (60, 60, 60),
+                          campus=None) -> float:
+    """Draw the address block at (x, y). Returns the y below it.
+    `campus` swaps in the centre's address (see `letterhead_lines`)."""
     pdf.set_font("Helvetica", "", size)
     pdf.set_text_color(*color)
     if line_h is None:
         line_h = size * 0.53
-    for line in letterhead_lines(institute):
+    for line in letterhead_lines(institute, campus):
         pdf.set_xy(x, y)
         pdf.cell(width, line_h, safe(line), align=align)
         y += line_h

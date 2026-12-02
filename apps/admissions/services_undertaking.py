@@ -332,12 +332,15 @@ def render_undertaking_pdf(
     _row(pdf, "SUBMITTED BY", submitted_by)
 
     # Letterhead sits at the foot of this document, not the head — at
-    # the left or right margin per the institute's stationery.
+    # the left or right margin per the institute's stationery, carrying
+    # the student's centre address when the campus has one (else the
+    # institute's corporate block), like the fee receipt.
     pdf.ln(3)
     draw_letterhead_block(
         pdf, institute, x=MARGIN, y=pdf.get_y(), width=BODY_W,
         align="R" if prints_right(institute) else "L",
         size=8, line_h=5.0, color=(0, 0, 0),
+        campus=enrollment.campus or student.campus,
     )
 
     # No signature boxes since 2026-11-17: the schedule is issued like the

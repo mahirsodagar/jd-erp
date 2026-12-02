@@ -266,3 +266,15 @@ def _paid_application_fee(enrollment, amount, paid_at, *, mode="ONLINE"):
     lead.application_fee_mode = mode
     lead.save()
     return lead
+
+
+class UndertakingCampusLetterheadTests(TestCase):
+
+    def test_renders_with_campus_address(self):
+        enrollment = _fixture(code_suffix="C")
+        campus = enrollment.campus
+        campus.address = "Plot 12, Patto Plaza,\nPanaji, Goa - 403001"
+        campus.gstin = "30AAATJ5101D1ZL"
+        campus.save()
+        out = render_undertaking_pdf(enrollment, submitted_by="Accounts")
+        self.assertTrue(out.startswith(b"%PDF"))

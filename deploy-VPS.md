@@ -636,3 +636,57 @@ random segment (e.g. `ADMIN_URL_PATH=ops-7f3a9c/`) and add 2FA
   must pick a Subject from the batch's program (serializer enforces it).
 - List endpoint gained `campus`, `program`, `subject` query filters. No
   new permission keys.
+
+## 18. Installment-due reminders: SMS + e-mail, all windows (2026-12-02)
+
+`manage.py notify_installments_due` now fires, per unpaid installment,
+student SMS + parent SMS **and** student e-mail
+(`fees.installment_due_student.email` → `student_email`) + parent e-mail
+(`fees.installment_due_parent.email` → `father_email`, else
+`mother_email`). Reply-To = campus receipts inbox. Bodies editable under
+Communication → System Emails (no seed step; registry defaults).
+
+One run covers every reminder window in `FEE_DUE_REMINDER_DAYS`
+(default `7,3,1,0` = 7 days / 3 days / 1 day before, and on the due
+date). Override in `.env` as `FEE_DUE_REMINDER_DAYS=7,1` if the client
+wants fewer. No migration.
+
+**Cron — this job was NOT scheduled on the box before.** Add both lines
+(as www-data); `process_notifications` is what drains future-dated
+notifications and must run too:
+
+```bash
+sudo -u www-data crontab -e
+*/10 * * * * cd /var/www/jd-erp && venv/bin/python manage.py process_notifications >> /var/www/jd-erp/logs/notifications.log 2>&1
+0 9 * * *    cd /var/www/jd-erp && venv/bin/python manage.py notify_installments_due >> /var/www/jd-erp/logs/installments_due.log 2>&1
+```
+
+Check before the first live run:
+
+```bash
+cd /var/www/jd-erp
+sudo -u www-data venv/bin/python manage.py notify_installments_due --dry-run   # lists every row that would fire today
+```
+
+Dispatch rows show in Django admin → Notification dispatch logs
+(filter template key `fees.installment_due_`).
+
+## 19. Receipts + Fee Payment Schedule carry the centre address (2026-12-02)
+
+The letterhead block on fee receipts (counter, online, applicant /
+application-fee receipts) and on the Fee Payment Schedule (undertaking)
+now prints the STUDENT'S CAMPUS address, phone and GSTIN when the campus
+has an address on file (Master → Campuses → "Centre address" — the same
+field the ID-card backs use). A campus with no address keeps printing the
+institute's corporate block, so nothing changes until the address is
+filled in.
+
+- `manage.py migrate` — `master.0031_campus_gstin_letterhead` adds
+  `Campus.gstin` (blank = institute's GSTIN).
+- Fill per campus in Master → Campuses: Centre address (2-3 lines),
+  Centre phone, and Centre GSTIN where the centre has its own
+  registration (Goa: 30AAATJ5101D1ZL per the legacy PHP).
+- Check Bengaluru first: if its campus address is already filled for ID
+  cards, receipts switch from the Swan House / Edward House corporate
+  block to that address. Clear it or accept it with the client.
+- Re-download one receipt + one Fee Payment Schedule per campus to eyeball.

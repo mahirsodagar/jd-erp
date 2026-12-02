@@ -61,15 +61,20 @@ def _roster(batch, semester=None):
 
 # === Tab 1 / Tab 5 — Activity Report & Instructor Module Log =========
 
-def activity_report(**filters) -> list[dict]:
+def activity_report(*, order: str = "desc", **filters) -> list[dict]:
     """One row per scheduled slot with its attendance status + %.
 
     Accepts the `_slot_qs` filters; `instructor=<employee_id>` produces
     the Instructor Module Log (same shape).
 
-    Newest first (2026-11-30, client): the latest session day tops the
-    list and the oldest sits at the bottom, with the last slot of a day
-    above its earlier ones."""
+    `order` — "desc" (default, client 2026-11-30 / reconfirmed
+    2026-12-02 for Activity, Instructor Module Log and Remarks): the
+    latest session day tops the list, with the last slot of a day above
+    its earlier ones. "asc" is available via `?order=asc`."""
+    ordering = (
+        ("date", "time_slot__start_time", "id") if order == "asc"
+        else ("-date", "-time_slot__start_time", "-id")
+    )
     qs = (_slot_qs(**filters)
           .select_related("batch", "batch__campus", "batch__program",
                           "subject", "instructor", "time_slot", "classroom",
@@ -79,7 +84,7 @@ def activity_report(**filters) -> list[dict]:
               present=Count("attendance_entries",
                             filter=Q(attendance_entries__status__in=PRESENT_LIKE)),
           )
-          .order_by("-date", "-time_slot__start_time"))
+          .order_by(*ordering))
     rows = []
     for s in qs:
         rows.append({
@@ -109,11 +114,12 @@ def activity_report(**filters) -> list[dict]:
 # === Tab 4 — Remarks Report ==========================================
 
 def remarks_report(**filters) -> list[dict]:
-    """Slot-level remarks for a batch (optionally one subject)."""
+    """Slot-level remarks for a batch (optionally one subject).
+    Newest first (client 2026-12-02), like the Activity report."""
     qs = (_slot_qs(**filters)
           .select_related("batch", "subject", "instructor", "time_slot")
           .annotate(marked=Count("attendance_entries"))
-          .order_by("date", "time_slot__start_time"))
+          .order_by("-date", "-time_slot__start_time", "-id"))
     return [
         {
             "slot_id": s.id,

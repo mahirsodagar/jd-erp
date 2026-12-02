@@ -367,3 +367,21 @@ def _receipt(enrollment, **kwargs):
     kwargs.setdefault("instrument_ref", "IN42623155106395")
     kwargs.setdefault("received_date", date(2026, 8, 19))
     return FeeReceipt.objects.create(enrollment=enrollment, **kwargs)
+
+
+class CampusLetterheadTests(TestCase):
+    """Receipts head with the student's centre address when the campus
+    has one (client 2026-12-02); both stationery variants must render."""
+
+    def test_renders_with_campus_address_on_both_layouts(self):
+        for placement in (Institute.LetterheadPlacement.LEFT,
+                          Institute.LetterheadPlacement.RIGHT):
+            base = _fixture(gstin="29AAEPD3991M2Z8", placement=placement)
+            campus = base.campus
+            campus.address = "Plot 12, Patto Plaza,\nPanaji, Goa - 403001"
+            campus.phone = "0832 242 0000"
+            campus.gstin = "30AAATJ5101D1ZL"
+            campus.save()
+            r = _receipt(base, amount=Decimal("1000"))
+            out = render_receipt_pdf(r)
+            self.assertTrue(out.startswith(b"%PDF"), placement)

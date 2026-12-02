@@ -1,8 +1,10 @@
-"""Fees-related SMS dispatch (payment confirmation + installment-due reminders).
+"""Fees-related SMS + e-mail dispatch (payment confirmation + installment-due
+reminders).
 
 All sends go through `apps.notifications.services.queue_notification` so
-they get a dispatch log row + provider routing (SMS_PROVIDER). Best-effort by
-design — a failed SMS never blocks the receipt/installment operation.
+they get a dispatch log row + provider routing (SMS_PROVIDER / system
+e-mail registry). Best-effort by design — a failed SMS or mail never
+blocks the receipt/installment operation.
 """
 
 from __future__ import annotations
@@ -14,6 +16,7 @@ from typing import Iterable
 
 from django.db.models.signals import post_save
 from django.dispatch import receiver
+from django.utils import timezone
 
 from apps.notifications.services import queue_notification
 
@@ -47,10 +50,18 @@ def _parent_phone(student) -> str:
     )
 
 
-def _fire_sms(
+def _parent_email(student) -> str:
+    return (
+        (getattr(student, "father_email", "") or "").strip()
+        or (getattr(student, "mother_email", "") or "").strip()
+    )
+
+
+def _fire(
     *, template_key: str, recipient: str, context: dict, related,
 ) -> None:
-    """Tiny wrapper — logs failures, never raises."""
+    """Tiny wrapper — logs failures, never raises. Works for SMS keys
+    (NotificationTemplate rows) and system e-mail keys (registry)."""
     if not recipient:
         return
     try:
@@ -61,7 +72,11 @@ def _fire_sms(
             related=related,
         )
     except Exception:  # pragma: no cover — defensive
-        logger.exception("Fees SMS dispatch failed: %s → %s", template_key, recipient)
+        logger.exception("Fees dispatch failed: %s → %s", template_key, recipient)
+
+
+_fire_sms = _fire
+_fire_email = _fire
 
 
 # ---------------------------------------------------------------------
@@ -128,12 +143,40 @@ def _on_fee_receipt_saved(sender, instance: FeeReceipt, created, **kwargs):
 # Installment due reminders — fired by management command
 # ---------------------------------------------------------------------
 
+def _installment_due_email_context(installment: Installment, *, amount: str) -> dict:
+    """Context for `fees.installment_due_*.email`: the shared student /
+    program variables (which carry `campus_code` for the Reply-To) plus
+    the installment's own fields."""
+    from apps.notifications.context import enrollment_vars
+
+    enrollment = installment.enrollment
+    due_date = installment.due_date
+    today = timezone.localdate()
+    label = (
+        "Registration fee"
+        if installment.kind == Installment.Kind.REGISTRATION
+        else f"{_ordinal(installment.sequence)} Installment"
+    )
+    return {
+        **enrollment_vars(enrollment),
+        "Installment_Label": label,
+        "Installment_No": str(installment.sequence),
+        "Amount": amount,
+        "Due_Date": due_date.strftime("%d %b %Y") if due_date else "—",
+        "Days_Left": str((due_date - today).days) if due_date else "",
+    }
+
+
 def fire_installment_due_reminder(installment: Installment) -> None:
-    """Send "fees due" SMS to student + parent for one installment.
+    """Send "fees due" SMS + e-mail to student + parent for one installment.
 
     Called by the `notify_installments_due` management command, which
     selects installments whose `due_date` falls inside a configurable
     window (e.g. 7 days, 3 days, 1 day ahead).
+
+    Four legs, each best-effort and independent: student SMS, parent SMS,
+    student e-mail (`student_email`), parent e-mail (`father_email`, else
+    `mother_email`). A missing phone or address just skips that leg.
     """
     enrollment = installment.enrollment
     student = getattr(enrollment, "student", None)
@@ -173,6 +216,22 @@ def fire_installment_due_reminder(installment: Installment) -> None:
             "course": course_name,
             "due_date": due,
         },
+        related=installment,
+    )
+
+    # E-mail legs (system e-mails from the registry; wording editable on
+    # Communication → System Emails). Same recipients policy as the SMS.
+    email_ctx = _installment_due_email_context(installment, amount=amount)
+    _fire_email(
+        template_key="fees.installment_due_student.email",
+        recipient=(student.student_email or "").strip(),
+        context=email_ctx,
+        related=installment,
+    )
+    _fire_email(
+        template_key="fees.installment_due_parent.email",
+        recipient=_parent_email(student),
+        context=email_ctx,
         related=installment,
     )
 
