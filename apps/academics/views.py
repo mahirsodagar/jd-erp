@@ -2519,7 +2519,14 @@ def _is_lesson_owner(user, lesson) -> bool:
 
 
 def _lesson_roles_for(user, lesson) -> set:
-    """Reviewer roles this user may act as on the given lesson."""
+    """Reviewer roles this user may act as on the given lesson.
+
+    Identity-based (2026-12-02): only the Employee named as the plan's
+    HOD may record the HOD decision, and only the Employee named as its
+    P/VP/AM (class_mentor) may record that one. No permission key lets
+    anyone decide on someone else's behalf — `academics.lesson.edit_any`
+    governs editing, not reviewing. A superuser is the one exception and
+    may act in either slot."""
     roles = set()
     emp = getattr(user, "employee", None)
     if emp is not None:
@@ -2527,7 +2534,7 @@ def _lesson_roles_for(user, lesson) -> set:
             roles.add("HOD")
         if lesson.class_mentor_id == emp.id:
             roles.add("MENTOR")
-    if user.is_superuser or has_perm(user, "academics.lesson.edit_any"):
+    if user.is_superuser:
         roles.update({"HOD", "MENTOR"})
     return roles
 
@@ -2545,7 +2552,8 @@ def _to_review_q(u):
     if emp is not None:
         cond |= Q(hod_id=emp.id) & hod_open
         cond |= Q(class_mentor_id=emp.id) & mentor_open
-    if u.is_superuser or has_perm(u, "academics.lesson.edit_any"):
+    # Same rule as `_lesson_roles_for`: no key widens this, superuser only.
+    if u.is_superuser:
         cond |= hod_open | mentor_open
     return cond if cond.children else Q(pk__in=[])
 

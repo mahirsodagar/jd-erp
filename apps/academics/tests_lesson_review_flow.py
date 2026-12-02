@@ -219,6 +219,44 @@ class LessonReviewFlowTests(TestCase):
         self.lesson.refresh_from_db()
         self.assertEqual(self.lesson.hod_status, "IMPROVE")
 
+    def test_only_the_named_reviewer_may_decide_each_step(self):
+        """Identity-only review (2026-12-02): the HOD cannot act in the
+        P/VP/AM slot and vice versa, and `edit_any` does not let anyone
+        decide on a reviewer's behalf. A superuser may."""
+        # HOD approves their own step, then tries the P/VP/AM step.
+        self.assertEqual(
+            self._decide(self.hod_user, "HOD", "APPROVED").status_code, 200)
+        res = self._decide(self.hod_user, "MENTOR", "APPROVED")
+        self.assertEqual(res.status_code, 403, res.data)
+        # P/VP/AM cannot touch the HOD slot.
+        res = self._decide(self.mentor_user, "HOD", "REJECTED", "no")
+        self.assertEqual(res.status_code, 403, res.data)
+        # edit_any holder and a superuser are not reviewers either.
+        editor = User.objects.create_user(
+            username="editor", email="editor@x.com", password="x")
+        role = Role.objects.create(name="role-editor")
+        for key in ("academics.lesson.edit_any", "academics.lesson.view"):
+            perm, _ = Permission.objects.get_or_create(
+                key=key, defaults={"module": "academics", "label": key})
+            role.permissions.add(perm)
+        editor.roles.add(role)
+        editor.campuses.add(self.campus)
+        self.assertEqual(
+            self._decide(editor, "MENTOR", "APPROVED").status_code, 403)
+        url = reverse("lesson-list-create") + "?to_review=1"
+        self.assertEqual(len(self._as(editor).get(url).data), 0)
+        self.lesson.refresh_from_db()
+        self.assertEqual(self.lesson.mentor_status, "PENDING")
+        # A superuser is the one exception: sees it in the queue and may
+        # decide either step.
+        root = User.objects.create_superuser(
+            username="root", email="root@x.com", password="x")
+        root.campuses.add(self.campus)
+        self.assertEqual(len(self._as(root).get(url).data), 1)
+        res = self._decide(root, "MENTOR", "APPROVED")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertTrue(res.data["is_locked"])
+
     # --- author edits ---------------------------------------------------
 
     def test_edit_after_decision_resubmits_and_keeps_history(self):
