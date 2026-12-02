@@ -166,9 +166,16 @@ class CourseEndReviewSerializer(serializers.Serializer):
     hod_remarks = serializers.CharField(required=False, allow_blank=True)
 
 
+class ReportReviewSerializer(serializers.Serializer):
+    """Body of the "Mark as reviewed" call on 0-Hour / Batch-mentor."""
+    review_remarks = serializers.CharField(
+        required=False, allow_blank=True, max_length=2000, default="")
+
+
 class BatchMentorReportSerializer(serializers.ModelSerializer):
     batch_name = serializers.CharField(source="batch.name", read_only=True)
     mentor_name = serializers.CharField(source="mentor.full_name", read_only=True)
+    reviewed_by_name = serializers.SerializerMethodField()
 
     class Meta:
         model = BatchMentorReport
@@ -180,12 +187,23 @@ class BatchMentorReportSerializer(serializers.ModelSerializer):
             "avg_attendance_pct", "avg_marks_pct",
             "behavioural_notes", "academic_concerns", "dropout_risks",
             "initiatives", "additional_remarks",
+            "reviewed_at", "reviewed_by", "reviewed_by_name", "review_remarks",
             "submitted_by", "created_at", "updated_at",
         ]
         read_only_fields = [
             "id", "batch_name", "mentor_name",
+            "reviewed_at", "reviewed_by", "reviewed_by_name", "review_remarks",
             "submitted_by", "created_at", "updated_at",
         ]
+
+    def get_reviewed_by_name(self, obj) -> str:
+        return _user_label(obj.reviewed_by)
+
+
+def _user_label(user) -> str:
+    if user is None:
+        return ""
+    return user.full_name or user.username
 
 
 class ZeroHourReportSerializer(serializers.ModelSerializer):
@@ -195,6 +213,7 @@ class ZeroHourReportSerializer(serializers.ModelSerializer):
     submitted_by_name = serializers.CharField(
         source="submitted_by.full_name", read_only=True, default="",
     )
+    reviewed_by_name = serializers.SerializerMethodField()
 
     class Meta:
         model = ZeroHourReport
@@ -208,13 +227,18 @@ class ZeroHourReportSerializer(serializers.ModelSerializer):
             "agenda", "outcome",
             "activities", "remarks",
             "hod_discussion", "action_taken",
+            "reviewed_at", "reviewed_by", "reviewed_by_name", "review_remarks",
             "submitted_by", "submitted_by_name",
             "created_at", "updated_at",
         ]
         read_only_fields = [
             "id", "batch_name", "program_name", "mentor_name",
+            "reviewed_at", "reviewed_by", "reviewed_by_name", "review_remarks",
             "submitted_by", "submitted_by_name", "created_at", "updated_at",
         ]
+
+    def get_reviewed_by_name(self, obj) -> str:
+        return _user_label(obj.reviewed_by)
 
     def validate(self, attrs):
         # Attendance can't exceed strength. On PATCH, fall back to the

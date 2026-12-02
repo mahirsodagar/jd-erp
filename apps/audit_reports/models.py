@@ -280,6 +280,15 @@ class BatchMentorReport(models.Model):
         settings.AUTH_USER_MODEL, null=True, blank=True,
         on_delete=models.SET_NULL, related_name="batch_mentor_submissions",
     )
+    # Admin review marker (2026-12-02): the dashboard counts filled
+    # reports with no `reviewed_at`; "Mark as reviewed" sets it. Any edit
+    # to the report clears it so the changed version is reviewed again.
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="batch_mentor_reviews",
+    )
+    review_remarks = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -708,6 +717,13 @@ class ZeroHourReport(models.Model):
         settings.AUTH_USER_MODEL, null=True, blank=True,
         on_delete=models.SET_NULL, related_name="zero_hour_submissions",
     )
+    # Admin review marker — same contract as BatchMentorReport.
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="zero_hour_reviews",
+    )
+    review_remarks = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

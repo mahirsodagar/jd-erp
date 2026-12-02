@@ -456,6 +456,9 @@ CATALOGUE = [
     ("audit", "audit.batch_mentor.submit_for_others", "Submit a batch-mentor report for a batch I don't mentor"),
     ("audit", "audit.batch_mentor.edit_any", "Edit anyone's batch-mentor report"),
     ("audit", "audit.batch_mentor.delete_any", "Delete anyone's batch-mentor report"),
+    # Review marker (2026-12-02): the dashboard counts filled reports
+    # awaiting review for holders of this key; "Mark as reviewed" clears.
+    ("audit", "audit.batch_mentor.review", "Mark a batch-mentor report as reviewed (dashboard count)"),
     # Zero-Hour report — filled under Academics, reviewed under Audit.
     # Module 6.6 — Academics > 0-Hour Form
     #
@@ -469,6 +472,7 @@ CATALOGUE = [
     ("academics", "academics.zero_hour.edit_any", "Edit anyone's 0-Hour report"),
     ("academics", "academics.zero_hour.delete_any", "Delete anyone's 0-Hour report"),
     ("audit", "audit.zero_hour.view_all", "View all 0-Hour reports"),
+    ("audit", "audit.zero_hour.review", "Mark a 0-Hour report as reviewed (dashboard count)"),
     # Audit > Feedback.
     #
     # Student feedback is anonymous to the instructor — the API exposes

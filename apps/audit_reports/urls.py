@@ -13,6 +13,9 @@ from .views import (
     AuditSubmissionListView,
     BatchMentorReportDetailView,
     BatchMentorReportListCreateView,
+    BatchMentorReportReviewView,
+    ReviewSummaryView,
+    ZeroHourReportReviewView,
     BatchProgressionView,
     ComplianceFlagDetailView,
     ComplianceFlagListCreateView,
@@ -112,14 +115,22 @@ urlpatterns = [
 
     path("batch-mentor/", BatchMentorReportListCreateView.as_view(),
          name="batch-mentor-list-create"),
+    path("batch-mentor/<int:pk>/review/", BatchMentorReportReviewView.as_view(),
+         name="batch-mentor-review"),
     path("batch-mentor/<int:pk>/", BatchMentorReportDetailView.as_view(),
          name="batch-mentor-detail"),
 
     # Zero-Hour report (Academics fill + Audit review)
     path("zero-hour/", ZeroHourReportListCreateView.as_view(),
          name="zero-hour-list-create"),
+    path("zero-hour/<int:pk>/review/", ZeroHourReportReviewView.as_view(),
+         name="zero-hour-review"),
     path("zero-hour/<int:pk>/", ZeroHourReportDetailView.as_view(),
          name="zero-hour-detail"),
+
+    # Dashboard: filled reports awaiting the caller's review (2026-12-02)
+    path("review-summary/", ReviewSummaryView.as_view(),
+         name="audit-review-summary"),
 
     # Feedback + Self-appraisal
     path("feedback/", StudentFeedbackListCreateView.as_view(),

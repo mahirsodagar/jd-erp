@@ -35,7 +35,8 @@ from .serializers import (
     DailyReportAccessGrantSerializer, DailyReportAccessSerializer,
     FacultyDailyReportSerializer,
     FacultyFeedbackSerializer, ResolveFlagSerializer,
-    FacultyFeedbackReviewSerializer, StudentFeedbackSerializer,
+    FacultyFeedbackReviewSerializer, ReportReviewSerializer,
+    StudentFeedbackSerializer,
     SubmitAuditFormSerializer, ZeroHourReportSerializer,
 )
 from .services import (
@@ -966,6 +967,78 @@ class CourseEndReportDetailView(APIView):
         return Response(status=http.HTTP_204_NO_CONTENT)
 
 
+# === 3b. Admin review marker (0-Hour + Batch-mentor) =================
+#
+# Client (2026-12-02): the dashboard shows admins how many filled
+# reports still wait for their review, and a "Mark as reviewed" button
+# clears each one. Module end (hod_status) and Faculty Feedback
+# (auditor_reviewed_at) already had a review state; these two gained
+# `reviewed_at` / `reviewed_by` / `review_remarks`. Daily reports are
+# deliberately NOT part of this.
+
+def _review_filter(qs, params):
+    """`?review=pending` → not yet reviewed; `?review=done` → reviewed."""
+    v = params.get("review")
+    if v == "pending":
+        return qs.filter(reviewed_at__isnull=True)
+    if v == "done":
+        return qs.filter(reviewed_at__isnull=False)
+    return qs
+
+
+#: Fields an edit resets, so a changed report re-enters the review queue.
+#: `review_remarks` is kept as the reason the earlier version was seen.
+_REVIEW_RESET = {"reviewed_at": None, "reviewed_by": None}
+
+
+def _mark_reviewed(request, obj, *, key: str, own_check, serializer_cls):
+    """Shared body of the two Mark-as-reviewed endpoints."""
+    u = request.user
+    if not (u.is_superuser or has_perm(u, key)):
+        return Response({"detail": "Permission denied."},
+                        status=http.HTTP_403_FORBIDDEN)
+    if own_check(u, obj) and not u.is_superuser:
+        return Response({"detail": "You cannot review your own report."},
+                        status=http.HTTP_403_FORBIDDEN)
+    s = ReportReviewSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    obj.reviewed_at = timezone.now()
+    obj.reviewed_by = u
+    obj.review_remarks = s.validated_data.get("review_remarks", "")
+    obj.save(update_fields=["reviewed_at", "reviewed_by", "review_remarks",
+                            "updated_at"])
+    return Response(serializer_cls(obj).data)
+
+
+class ReviewSummaryView(APIView):
+    """Dashboard counts of filled reports awaiting the caller's review.
+
+    One number per report type, present only when the caller holds that
+    type's review key (so a faculty member gets `{}`). Lesson plans keep
+    their own summary endpoint under Academics.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        u = request.user
+        out: dict[str, int] = {}
+        if u.is_superuser or has_perm(u, "audit.zero_hour.review"):
+            out["zero_hour"] = ZeroHourReport.objects.filter(
+                reviewed_at__isnull=True).count()
+        if u.is_superuser or has_perm(u, "audit.batch_mentor.review"):
+            out["batch_mentor"] = BatchMentorReport.objects.filter(
+                reviewed_at__isnull=True).count()
+        if (u.is_superuser or has_perm(u, "audit.course_end.approve")
+                or has_perm(u, "audit.course_end.return")):
+            out["course_end"] = CourseEndReport.objects.filter(
+                hod_status="PENDING").count()
+        if u.is_superuser or has_perm(u, "audit.faculty_feedback.review"):
+            out["faculty_feedback"] = FacultyFeedback.objects.filter(
+                auditor_reviewed_at__isnull=True).count()
+        return Response(out)
+
+
 # === 4. Batch Mentor Report =========================================
 
 class BatchMentorReportListCreateView(APIView):
@@ -973,8 +1046,10 @@ class BatchMentorReportListCreateView(APIView):
 
     def get(self, request):
         u = request.user
-        qs = BatchMentorReport.objects.select_related("batch", "mentor")
+        qs = BatchMentorReport.objects.select_related(
+            "batch", "mentor", "reviewed_by")
         if not (has_perm(u, "audit.batch_mentor.view_all")
+                or has_perm(u, "audit.batch_mentor.review")
                 or has_perm(u, "audit.batch_mentor.edit_any")
                 or has_perm(u, "audit.batch_mentor.delete_any")):
             emp = _emp_of(u)
@@ -984,6 +1059,7 @@ class BatchMentorReportListCreateView(APIView):
             qs = qs.filter(batch_id=v)
         if v := params.get("year"):
             qs = qs.filter(year=v)
+        qs = _review_filter(qs, params)
         return Response(BatchMentorReportSerializer(qs[:500], many=True).data)
 
     def post(self, request):
@@ -1026,6 +1102,7 @@ class BatchMentorReportDetailView(APIView):
         obj = self._obj(pk)
         u = request.user
         if not (has_perm(u, "audit.batch_mentor.view_all")
+                or has_perm(u, "audit.batch_mentor.review")
                 or has_perm(u, "audit.batch_mentor.edit_any")
                 or has_perm(u, "audit.batch_mentor.delete_any")
                 or self._is_own(u, obj)):
@@ -1044,7 +1121,8 @@ class BatchMentorReportDetailView(APIView):
             )
         s = BatchMentorReportSerializer(obj, data=request.data, partial=True)
         s.is_valid(raise_exception=True)
-        s.save()
+        # A changed report has not been reviewed: back to the queue.
+        s.save(**_REVIEW_RESET)
         return Response(s.data)
 
     def delete(self, request, pk):
@@ -1058,6 +1136,28 @@ class BatchMentorReportDetailView(APIView):
             )
         obj.delete()
         return Response(status=http.HTTP_204_NO_CONTENT)
+
+
+class BatchMentorReportReviewView(APIView):
+    """Admin marks a batch-mentor report as reviewed (audit.batch_mentor.review)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        try:
+            obj = BatchMentorReport.objects.select_related(
+                "batch", "mentor").get(pk=pk)
+        except BatchMentorReport.DoesNotExist as e:
+            raise Http404 from e
+
+        def is_own(user, o):
+            emp = _emp_of(user)
+            return bool(emp and o.mentor_id == emp.id)
+
+        return _mark_reviewed(
+            request, obj, key="audit.batch_mentor.review", own_check=is_own,
+            serializer_cls=BatchMentorReportSerializer,
+        )
 
 
 # === 4b. Zero-Hour Report ===========================================
@@ -1078,7 +1178,9 @@ class ZeroHourPagination(StandardPagination):
 
 
 def _zh_can_view_all(user) -> bool:
-    return bool(user.is_superuser or has_perm(user, "audit.zero_hour.view_all"))
+    return bool(user.is_superuser
+                or has_perm(user, "audit.zero_hour.view_all")
+                or has_perm(user, "audit.zero_hour.review"))
 
 
 def _zh_can_submit(user) -> bool:
@@ -1108,8 +1210,8 @@ class ZeroHourReportListCreateView(PaginatedAPIViewMixin, APIView):
 
     def get(self, request):
         u = request.user
-        qs = ZeroHourReport.objects.select_related("batch", "batch__program",
-                                                    "mentor", "submitted_by")
+        qs = ZeroHourReport.objects.select_related(
+            "batch", "batch__program", "mentor", "submitted_by", "reviewed_by")
         if not (_zh_can_view_all(u)
                 or has_perm(u, "academics.zero_hour.edit_any")
                 or has_perm(u, "academics.zero_hour.delete_any")):
@@ -1133,6 +1235,7 @@ class ZeroHourReportListCreateView(PaginatedAPIViewMixin, APIView):
         if v := params.get("to"):
             if d := parse_date(v):
                 qs = qs.filter(report_date__lte=d)
+        qs = _review_filter(qs, params)
         if wants_csv(request):
             # "0-Hour Reports.csv" — every matching row, not one page.
             # Same visibility rule as the list.
@@ -1201,7 +1304,8 @@ class ZeroHourReportDetailView(APIView):
                             status=http.HTTP_403_FORBIDDEN)
         s = ZeroHourReportSerializer(obj, data=request.data, partial=True)
         s.is_valid(raise_exception=True)
-        s.save()
+        # A changed report has not been reviewed: back to the queue.
+        s.save(**_REVIEW_RESET)
         return Response(s.data)
 
     def delete(self, request, pk):
@@ -1212,6 +1316,29 @@ class ZeroHourReportDetailView(APIView):
                             status=http.HTTP_403_FORBIDDEN)
         obj.delete()
         return Response(status=http.HTTP_204_NO_CONTENT)
+
+
+class ZeroHourReportReviewView(APIView):
+    """Admin marks a 0-Hour report as reviewed (audit.zero_hour.review)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        try:
+            obj = ZeroHourReport.objects.select_related(
+                "batch", "batch__program", "mentor", "submitted_by").get(pk=pk)
+        except ZeroHourReport.DoesNotExist as e:
+            raise Http404 from e
+
+        def is_own(user, o):
+            emp = _emp_of(user)
+            return bool(o.submitted_by_id == user.id
+                        or (emp and o.mentor_id == emp.id))
+
+        return _mark_reviewed(
+            request, obj, key="audit.zero_hour.review", own_check=is_own,
+            serializer_cls=ZeroHourReportSerializer,
+        )
 
 
 # === 5. Student Feedback ============================================
@@ -1378,6 +1505,12 @@ class FacultyFeedbackListCreateView(APIView):
             qs = qs.filter(given_by_id=v)
         if v := params.get("year"):
             qs = qs.filter(year=v)
+        # Same `?review=` vocabulary as the 0-Hour / Batch-mentor lists,
+        # so the dashboard's "awaiting review" pill can deep-link here.
+        if (v := params.get("review")) == "pending":
+            qs = qs.filter(auditor_reviewed_at__isnull=True)
+        elif v == "done":
+            qs = qs.filter(auditor_reviewed_at__isnull=False)
         if wants_csv(request):
             # "Faculty Feedback.csv" — every matching row. Same visibility
             # rule as the list (own rows only without an audit key).
