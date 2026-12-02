@@ -7,7 +7,8 @@ from django.test import TestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from apps.leads.models import Lead, LeadFollowup
+from apps.academics.tests_electives import make_faculty
+from apps.leads.models import Counsellor, Lead, LeadFollowup
 from apps.master.models import Campus, Institute, LeadSource, Program
 from apps.roles.models import Permission, Role
 
@@ -34,8 +35,8 @@ class FollowupReportTests(TestCase):
         cls.program = Program.objects.create(name="B.Des", code="BDES", institute=inst)
         cls.source = LeadSource.objects.create(name="Website", slug="website")
 
-        cls.c1 = _user("c1", "leads.followup.report")
-        cls.c2 = _user("c2", "leads.followup.report")
+        cls.c1 = cls._counsellor("c1", inst)
+        cls.c2 = cls._counsellor("c2", inst)
         cls.manager = _user("mgr", "leads.followup.report", "leads.lead.view_all")
         cls.nobody = _user("nobody")
 
@@ -53,6 +54,17 @@ class FollowupReportTests(TestCase):
         LeadFollowup.objects.create(lead=cls.closed, followup_type="phone_call",
                                     outcome_category="ENROLLED", notes="paid",
                                     next_followup_date=today, created_by=cls.c1)
+
+    @classmethod
+    def _counsellor(cls, name, institute):
+        """A user with the report key who is on the Counsellors list."""
+        user = _user(name, "leads.followup.report")
+        emp = make_faculty(code=name.upper(), name=name, campus=cls.campus,
+                           institute=institute)
+        emp.user_account = user
+        emp.save(update_fields=["user_account"])
+        Counsellor.objects.create(employee=emp)
+        return user
 
     @classmethod
     def _lead(cls, name, phone, owner, status=Lead.Status.NEW_LEAD):
@@ -122,9 +134,51 @@ class FollowupReportTests(TestCase):
         r = self._get(self.manager,
                       next_date=(today + timedelta(days=7)).isoformat()).data
         self.assertEqual([x["lead_name"] for x in r], ["Asha"])
-        # Without a date the report is still the full history.
+        # Without a date the report is the call list, not the history:
+        # one row per lead, its current next date.
         r = self._get(self.c1).data
-        self.assertEqual(len(r), 2)
+        self.assertEqual([(x["lead_name"], x["next_followup_date"]) for x in r],
+                         [("Asha", today + timedelta(days=7))])
         c = APIClient()
         c.force_authenticate(self.c1)
         self.assertEqual(c.get(reverse("report-followups-due-today")).data, {"count": 0})
+
+    def test_undated_outcome_followup_does_not_hide_the_dated_one(self):
+        """A status change logs an outcome-only follow-up (no next date);
+        the lead stays due on the date its real follow-up set."""
+        today = date.today()
+        LeadFollowup.objects.create(lead=self.l1, followup_type="other",
+                                    outcome_category="WARM", notes="status → contacted",
+                                    created_by=self.c1)
+        r = self._get(self.c1, next_date=today.isoformat()).data
+        self.assertEqual([x["lead_name"] for x in r], ["Asha"])
+        c = APIClient()
+        c.force_authenticate(self.c1)
+        self.assertEqual(c.get(reverse("report-followups-due-today")).data, {"count": 1})
+
+    def test_past_due_dates_hidden_without_a_date_filter(self):
+        """Only today-or-later shows by default; a past date still answers
+        to an explicit `next_date`."""
+        yesterday = date.today() - timedelta(days=1)
+        l3 = self._lead("Deepa", "9900000004", self.c1)
+        LeadFollowup.objects.create(lead=l3, followup_type="phone_call",
+                                    outcome_category="WARM", notes="missed",
+                                    next_followup_date=yesterday, created_by=self.c1)
+        self.assertEqual([x["lead_name"] for x in self._get(self.c1).data], ["Asha"])
+        r = self._get(self.c1, next_date=yesterday.isoformat()).data
+        self.assertEqual([x["lead_name"] for x in r], ["Deepa"])
+
+    def test_banner_is_for_counsellors_only(self):
+        """An admin / manager holding the key gets 0 even with a lead
+        due today parked on them — only a listed counsellor sees it."""
+        today = date.today()
+        held = self._lead("Esha", "9900000005", self.manager)
+        LeadFollowup.objects.create(lead=held, followup_type="phone_call",
+                                    outcome_category="WARM", notes="call",
+                                    next_followup_date=today, created_by=self.manager)
+        c = APIClient()
+        c.force_authenticate(self.manager)
+        self.assertEqual(c.get(reverse("report-followups-due-today")).data, {"count": 0})
+        # ...but the lead still shows on the report itself.
+        r = self._get(self.manager, next_date=today.isoformat()).data
+        self.assertIn("Esha", [x["lead_name"] for x in r])

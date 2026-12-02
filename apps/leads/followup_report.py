@@ -1,20 +1,25 @@
 """Follow-up Report — port of the legacy JD_ERP `leads/followupreport.php`
 (2026-11-30, client).
 
-One row per follow-up, newest next-follow-up date first, with the lead's
-name / phone / campus / program and who logged it. Gated on its own key
-`leads.followup.report`; within it the rows are scoped like All Leads
-(own assigned leads unless `leads.lead.view_all`). Follow-ups on
-Enrolled / Inactive leads are left out unless `?include_closed=1`.
+One row PER LEAD — its current (latest) follow-up, newest next-follow-up
+date first — with the lead's name / phone / campus / program and who
+logged it. Gated on its own key `leads.followup.report`; within it the
+rows are scoped like All Leads (own assigned leads unless
+`leads.lead.view_all`). Follow-ups on Enrolled / Inactive leads are left
+out unless `?include_closed=1`.
 
-A lead's *latest* follow-up is the one that counts for "due on <date>":
-once a newer follow-up pushes the next date out, the older one is
-superseded and no longer shows under the earlier date (2026-12-01).
+A lead's *latest* follow-up is the newest one that carries a next date
+(a status change logs an outcome-only follow-up with no date, which must
+not hide the real one). Once a newer follow-up pushes the next date out,
+the older one is superseded and never shows again (2026-12-01); the
+report is the counsellor's call list, not the history — that lives on
+the lead's detail page. Without `?next_date=` it lists follow-ups due
+today or later (2026-12-02, client: "only future follow-ups").
 
 `due-today/` is the legacy "You have N leads to follow up today" banner:
 distinct leads ASSIGNED TO THE CALLER whose latest follow-up is due
-today — a manager with `view_all` does not get everyone's count, only
-the counsellor who has to make the call sees it (2026-12-01).
+today, and ONLY for an active counsellor — an admin or a manager with
+`view_all` gets 0, whatever leads they happen to hold (2026-12-02).
 """
 
 from django.db.models import Exists, OuterRef, Q
@@ -36,34 +41,48 @@ CLOSED = (Lead.Status.ENROLLED, Lead.Status.INACTIVE)
 
 
 def _superseded():
-    """Exists() — a newer follow-up on the same lead (later `created_at`,
-    or same instant and a higher id)."""
-    newer = LeadFollowup.objects.filter(lead=OuterRef("lead")).filter(
-        Q(created_at__gt=OuterRef("created_at"))
-        | Q(created_at=OuterRef("created_at"), id__gt=OuterRef("id"))
-    )
+    """Exists() — a newer dated follow-up on the same lead (later
+    `created_at`, or same instant and a higher id)."""
+    newer = (LeadFollowup.objects
+             .filter(lead=OuterRef("lead"), next_followup_date__isnull=False)
+             .filter(Q(created_at__gt=OuterRef("created_at"))
+                     | Q(created_at=OuterRef("created_at"), id__gt=OuterRef("id"))))
     return Exists(newer)
 
 
 def latest_only(qs):
-    """Keep only each lead's latest follow-up."""
-    return qs.annotate(_superseded=_superseded()).filter(_superseded=False)
+    """Keep only each lead's latest follow-up that carries a next date."""
+    return (qs.filter(next_followup_date__isnull=False)
+            .annotate(_superseded=_superseded()).filter(_superseded=False))
+
+
+def is_counsellor(user) -> bool:
+    """Whether `user` is an active counsellor (the flat Counsellors list)."""
+    from .services import eligible_counsellors
+
+    return eligible_counsellors().filter(employee__user_account=user).exists()
 
 
 def _scoped(request):
     """Follow-ups the caller may see, with the report's filters applied."""
     leads = filter_visible(Lead.objects.all(), request.user)
-    qs = (LeadFollowup.objects
-          .filter(lead__in=leads)
-          .select_related("lead", "lead__campus", "lead__program",
-                          "lead__assign_to", "created_by"))
+    # Each lead's CURRENT follow-up only: an older one whose date was
+    # later pushed out is superseded and must not show anywhere.
+    qs = latest_only(
+        LeadFollowup.objects
+        .filter(lead__in=leads)
+        .select_related("lead", "lead__campus", "lead__program",
+                        "lead__assign_to", "created_by")
+    )
     p = request.query_params
     if p.get("include_closed") != "1":
         qs = qs.exclude(lead__status__in=CLOSED)
     if d := parse_date(p.get("next_date") or ""):
-        # "Due on <date>" means the lead's CURRENT next date, so an older
-        # follow-up whose date was later pushed out must not show here.
-        qs = latest_only(qs).filter(next_followup_date=d)
+        qs = qs.filter(next_followup_date=d)
+    else:
+        # The call list: what is due today or later. Past dates belong
+        # to the lead's history, not here.
+        qs = qs.filter(next_followup_date__gte=now().date())
     if d := parse_date(p.get("from") or ""):
         qs = qs.filter(created_at__date__gte=d)
     if d := parse_date(p.get("to") or ""):
@@ -140,7 +159,8 @@ class FollowupsDueTodayView(APIView):
     """`{"count": N}` — open leads ASSIGNED TO THE CALLER whose latest
     follow-up is due today. Deliberately narrower than the report's
     scope: the banner is for the counsellor who has to make the call, so
-    a `view_all` manager sees only their own, not everyone's."""
+    anyone who is not an active counsellor (an admin, a `view_all`
+    manager) gets 0 even if leads are parked on them."""
 
     permission_classes = [IsAuthenticated]
 
@@ -148,6 +168,8 @@ class FollowupsDueTodayView(APIView):
         if not _has_perm(request.user, PERM):
             return Response({"detail": "Permission denied."},
                             status=http.HTTP_403_FORBIDDEN)
+        if not is_counsellor(request.user):
+            return Response({"count": 0})
         qs = (LeadFollowup.objects
               .filter(lead__assign_to=request.user)
               .exclude(lead__status__in=CLOSED))

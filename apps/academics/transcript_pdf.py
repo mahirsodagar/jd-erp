@@ -90,10 +90,12 @@ TEXT = (35, 31, 32)
 WATERMARK = (227, 237, 240)
 
 #: Watermark: diagonal lines of the institute name under everything,
-#: measured off the artwork.
+#: measured off the artwork. The lines butt against each other (no
+#: blank bands between them — client, 2026-12-02): the vertical pitch
+#: is just over one line of text divided by cos(angle).
 _WM_ANGLE = 21.0      # degrees, rising to the right
-_WM_PITCH = 10.0      # mm between lines, measured vertically
-_WM_SIZE = 10.0       # pt
+_WM_PITCH = 5.0       # mm between lines, measured vertically
+_WM_SIZE = 12.0       # pt
 _WM_STAGGER = 13.7    # mm each line starts earlier than the last
 
 
@@ -306,13 +308,20 @@ def _page(pdf: FPDF, overlay: Path, watermark: str,
     # each line starts a little earlier so the words do not stack in
     # columns.
     line = unit * (int((w + 60.0) / unit_w) + 3)
-    rise = math.tan(math.radians(_WM_ANGLE)) * (w + 60.0)
+    rad = math.radians(_WM_ANGLE)
+    rise = math.tan(rad) * (w + 60.0)
+    # Every line passes through (left, y) at the same slope; the
+    # stagger slides the text back ALONG the line (not horizontally —
+    # a horizontal shift of a rotated anchor moves the line sideways
+    # too, which left blank bands wherever the stagger wrapped).
+    left = x0 - 25.0
     y, i = y0, 0
     with pdf.rect_clip(x0, y0, w, h):
         while y < y0 + h + rise:
-            anchor_x = x0 - 25.0 - (i * _WM_STAGGER) % unit_w
-            with pdf.rotation(_WM_ANGLE, anchor_x, y):
-                pdf.text(anchor_x, y, line)
+            back = (i * _WM_STAGGER) % unit_w
+            ax, ay = left - back * math.cos(rad), y + back * math.sin(rad)
+            with pdf.rotation(_WM_ANGLE, ax, ay):
+                pdf.text(ax, ay, line)
             y += _WM_PITCH
             i += 1
     if overlay.is_file():

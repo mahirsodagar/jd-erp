@@ -128,7 +128,40 @@ class LessonReviewFlowTests(TestCase):
         self.assertEqual([x.action for x in logs], ["SUBMITTED"])
         self.assertIn("Lesson plan awaiting your review",
                       self._bell(self.hod_user))
-        self.assertEqual(self._bell(self.mentor_user), [])
+        # The P/VP/AM hears about it too, though they act only after
+        # the HOD (2026-12-02).
+        self.assertIn("Lesson plan submitted — HOD reviews first, then you",
+                      self._bell(self.mentor_user))
+
+    def test_every_decision_reaches_author_and_the_other_reviewer(self):
+        # HOD approves: author + P/VP/AM ("now your turn").
+        self._decide(self.hod_user, "HOD", "APPROVED")
+        self.assertIn("HOD approved your lesson plan — now with the P/VP/AM",
+                      self._bell(self.author))
+        self.assertIn("HOD approved the lesson plan — now your turn to review",
+                      self._bell(self.mentor_user))
+        # P/VP/AM asks for improvements: author + HOD, remarks carried.
+        self._decide(self.mentor_user, "MENTOR", "IMPROVE", "add visits")
+        self.assertIn("P/VP/AM asked for improvements on your lesson plan",
+                      self._bell(self.author))
+        self.assertIn("P/VP/AM asked for improvements on the lesson plan",
+                      self._bell(self.hod_user))
+        body = InAppNotification.objects.filter(
+            recipient=self.hod_user, title__startswith="P/VP/AM asked").get().body
+        self.assertIn("add visits", body)
+        # Nobody is told about their own action.
+        self.assertNotIn("HOD approved the lesson plan — now your turn to review",
+                         self._bell(self.hod_user))
+
+    def test_hod_rejection_tells_the_mentor_nothing_is_coming(self):
+        self._decide(self.hod_user, "HOD", "REJECTED", "wrong batch")
+        self.assertIn("HOD rejected your lesson plan", self._bell(self.author))
+        self.assertIn("HOD rejected the lesson plan", self._bell(self.mentor_user))
+
+    def test_final_approval_tells_author_and_hod(self):
+        self._approve_both()
+        self.assertIn("Lesson plan approved by both reviewers", self._bell(self.author))
+        self.assertIn("Lesson plan approved by both reviewers", self._bell(self.hod_user))
 
     def test_detail_carries_history(self):
         self._decide(self.hod_user, "HOD", "IMPROVE", "add dates")
@@ -144,7 +177,7 @@ class LessonReviewFlowTests(TestCase):
         res = self._decide(self.mentor_user, "MENTOR", "APPROVED")
         self.assertEqual(res.status_code, 400, res.data)
         self._decide(self.hod_user, "HOD", "APPROVED")
-        self.assertIn("Lesson plan approved by HOD — awaiting your review",
+        self.assertIn("HOD approved the lesson plan — now your turn to review",
                       self._bell(self.mentor_user))
         res = self._decide(self.mentor_user, "MENTOR", "APPROVED")
         self.assertEqual(res.status_code, 200, res.data)
@@ -204,6 +237,8 @@ class LessonReviewFlowTests(TestCase):
         self.assertEqual(res.data["history"][1]["revision"], 2)
         self.assertIn("Lesson plan resubmitted for your review",
                       self._bell(self.hod_user))
+        self.assertIn("Lesson plan resubmitted — HOD reviews first, then you",
+                      self._bell(self.mentor_user))
         # The reviewer can decide again on the resubmission.
         res = self._decide(self.hod_user, "HOD", "APPROVED")
         self.assertEqual(res.status_code, 200, res.data)

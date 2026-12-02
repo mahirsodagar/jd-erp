@@ -3,16 +3,21 @@
 Lifecycle (2026-12-01):
 
 * New plan            -> HOD PENDING, P/VP/AM PENDING, revision 1.
-                         HOD is notified.
-* HOD decides         -> APPROVED opens the P/VP/AM slot (P/VP/AM is
-                         notified); REJECTED / IMPROVE closes the round.
-                         The author is notified of every decision.
-* P/VP/AM decides     -> only after the HOD approved. Both approved ⇒
-                         the plan is LOCKED: no edits, no delete.
+                         HOD and P/VP/AM are both notified (the HOD
+                         to act, the P/VP/AM so they know it is coming).
+* HOD decides         -> APPROVED opens the P/VP/AM slot ("HOD approved,
+                         now your turn"); REJECTED / IMPROVE closes the
+                         round. The author AND the P/VP/AM are told of
+                         every HOD decision (2026-12-02).
+* P/VP/AM decides     -> only after the HOD approved. The author AND
+                         the HOD are told of every P/VP/AM decision.
+                         Both approved ⇒ the plan is LOCKED: no edits,
+                         no delete.
 * Author edits        -> allowed while not locked. If any decision had
                          been recorded it is a *resubmission*: both
-                         slots back to PENDING, revision + 1, HOD
-                         notified again. Old remarks stay as history.
+                         slots back to PENDING, revision + 1, both
+                         reviewers notified again. Old remarks stay as
+                         history.
 * Admin reopens       -> `academics.lesson.reopen` on a locked plan:
                          both slots back to PENDING, revision + 1,
                          author + reviewers notified.
@@ -67,28 +72,68 @@ def _plan_label(lesson) -> str:
     return f"{lesson.title} · {lesson.batch.name}"
 
 
-def _notify_hod(lesson, *, actor, resubmitted: bool):
+def _author_label(lesson) -> str:
+    u = lesson.created_by
+    if not u:
+        return "a faculty member"
+    return getattr(u, "full_name", "") or u.get_username()
+
+
+def _notify_reviewers_of_submission(lesson, *, actor, resubmitted: bool):
+    """Both reviewers hear about a new / resubmitted plan: the HOD has to
+    act now, the P/VP/AM is told it is on its way to them."""
+    verb = "resubmitted" if resubmitted else "submitted"
+    body = f"{_plan_label(lesson)} — {verb} by {_author_label(lesson)}"
     notify(
         [_user_of(lesson.hod)],
         title=("Lesson plan resubmitted for your review" if resubmitted
                else "Lesson plan awaiting your review"),
-        body=_plan_label(lesson), link=_link(lesson), exclude_user=actor,
+        body=body, link=_link(lesson), exclude_user=actor,
     )
-
-
-def _notify_mentor(lesson, *, actor):
     notify(
         [_user_of(lesson.class_mentor)],
-        title="Lesson plan approved by HOD — awaiting your review",
+        title=(f"Lesson plan {verb} — HOD reviews first, then you"),
+        body=body, link=_link(lesson), exclude_user=actor,
+    )
+
+
+def _notify_mentor_turn(lesson, *, actor):
+    notify(
+        [_user_of(lesson.class_mentor)],
+        title="HOD approved the lesson plan — now your turn to review",
         body=_plan_label(lesson), link=_link(lesson), exclude_user=actor,
     )
 
 
-def _notify_author(lesson, *, title, actor):
+def _notify_author(lesson, *, title, actor, remarks=""):
+    body = _plan_label(lesson) + (f" — {remarks}" if remarks else "")
     notify(
-        [lesson.created_by], title=title, body=_plan_label(lesson),
+        [lesson.created_by], title=title, body=body,
         link=_link(lesson), exclude_user=actor,
     )
+
+
+def _notify_other_reviewer(lesson, *, role, decision, actor, remarks=""):
+    """Tell the reviewer who did NOT just decide what happened.
+
+    HOD decided -> the P/VP/AM (an approval is their cue, see
+    `_notify_mentor_turn`; a rejection / improvement request means
+    nothing is coming to them this round). P/VP/AM decided -> the HOD,
+    who approved earlier and wants to know the outcome."""
+    if role == "HOD":
+        if decision == Lesson.ReviewStatus.APPROVED:
+            _notify_mentor_turn(lesson, actor=actor)
+            return
+        recipient, who = _user_of(lesson.class_mentor), "HOD"
+    else:
+        recipient, who = _user_of(lesson.hod), "P/VP/AM"
+    if lesson.is_locked:
+        title = "Lesson plan approved by both reviewers"
+    else:
+        title = f"{who} {_DECISION_LABEL[decision]} the lesson plan"
+    body = _plan_label(lesson) + (f" — {remarks}" if remarks else "")
+    notify([recipient], title=title, body=body, link=_link(lesson),
+           exclude_user=actor)
 
 
 # --- transitions ------------------------------------------------------
@@ -98,7 +143,7 @@ def submit_lesson(*, lesson: Lesson, actor) -> Lesson:
     """Called right after the author creates a plan."""
     _log(lesson, role=LessonReviewLog.Role.AUTHOR,
          action=LessonReviewLog.Action.SUBMITTED, actor=actor)
-    _notify_hod(lesson, actor=actor, resubmitted=False)
+    _notify_reviewers_of_submission(lesson, actor=actor, resubmitted=False)
     return lesson
 
 
@@ -150,11 +195,13 @@ def review_lesson(*, lesson: Lesson, role: str, decision: str,
     who = "HOD" if role == "HOD" else "P/VP/AM"
     if lesson.is_locked:
         title = "Lesson plan approved by both reviewers"
+    elif role == "HOD" and decision == Lesson.ReviewStatus.APPROVED:
+        title = "HOD approved your lesson plan — now with the P/VP/AM"
     else:
         title = f"{who} {_DECISION_LABEL[decision]} your lesson plan"
-    _notify_author(lesson, title=title, actor=reviewer)
-    if role == "HOD" and decision == Lesson.ReviewStatus.APPROVED:
-        _notify_mentor(lesson, actor=reviewer)
+    _notify_author(lesson, title=title, actor=reviewer, remarks=remarks)
+    _notify_other_reviewer(lesson, role=role, decision=decision,
+                           actor=reviewer, remarks=remarks)
     return lesson
 
 
@@ -194,8 +241,8 @@ def _reset_slots(lesson: Lesson, *, bump: bool) -> list[str]:
 @transaction.atomic
 def reset_reviews(*, lesson: Lesson, actor=None) -> Lesson:
     """Send a lesson back to PENDING for both reviewers after the author
-    edits it. Counts as a resubmission (revision + 1, logged, HOD
-    notified) only when at least one decision had been recorded; a
+    edits it. Counts as a resubmission (revision + 1, logged, both
+    reviewers notified) only when at least one decision had been recorded; a
     plain edit of a still-pending plan keeps its revision number.
 
     Previous remarks are kept so the author and reviewers can still see
@@ -206,7 +253,7 @@ def reset_reviews(*, lesson: Lesson, actor=None) -> Lesson:
     if had_decision:
         _log(lesson, role=LessonReviewLog.Role.AUTHOR,
              action=LessonReviewLog.Action.RESUBMITTED, actor=actor)
-        _notify_hod(lesson, actor=actor, resubmitted=True)
+        _notify_reviewers_of_submission(lesson, actor=actor, resubmitted=True)
     return lesson
 
 
