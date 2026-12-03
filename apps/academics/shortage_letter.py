@@ -25,6 +25,12 @@ FONT = "Times"
 # A4 page under the letterhead, as in the client's format.
 SIZE = 11
 LINE = 5.5
+# Gap between paragraphs.
+GAP = 3
+# Gap between "Thanking you," and "Principal" for the signature, and the
+# least it may shrink to when the page is nearly full.
+SIGN_SPACE = 18
+SIGN_SPACE_MIN = 10
 
 
 def _pct_text(pct: float) -> str:
@@ -122,7 +128,7 @@ def _letter(pdf: FPDF, *, enrollment, subjects: list[dict], row: dict,
     pdf.set_font(FONT, "", SIZE)
     pdf.cell(0, LINE, _safe(f"{institute.name}/Attnc/"), align="R",
              new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(8)
+    pdf.ln(6)
 
     pdf.set_font(FONT, "B", SIZE)
     pdf.cell(0, LINE, "To,", new_x="LMARGIN", new_y="NEXT")
@@ -132,15 +138,15 @@ def _letter(pdf: FPDF, *, enrollment, subjects: list[dict], row: dict,
     addr = _address(s)
     if addr:
         pdf.multi_cell(120, LINE, _safe(addr), new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(4)
+    pdf.ln(GAP)
 
     pdf.set_font(FONT, "B", SIZE)
     pdf.multi_cell(0, LINE, _safe(f"Subject: Attendance Shortage – "
                                f"{program.name}, Semester {semester}"),
                    new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(4)
+    pdf.ln(GAP)
     pdf.cell(0, LINE, "Dear Parent,", new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(4)
+    pdf.ln(GAP)
     pdf.set_font(FONT, "", SIZE)
 
     para = dict(w=0, h=LINE, align="J", markdown=True,
@@ -156,7 +162,7 @@ def _letter(pdf: FPDF, *, enrollment, subjects: list[dict], row: dict,
         f"be eligible to appear for the University examinations, including "
         f"both **Theory and Practical examinations**."
     ), **para)
-    pdf.ln(4)
+    pdf.ln(GAP)
     pdf.multi_cell(text=_safe(
         f"You are therefore requested to ensure that your ward attends all "
         f"classes regularly and improves {pronoun} attendance to meet the "
@@ -167,21 +173,21 @@ def _letter(pdf: FPDF, *, enrollment, subjects: list[dict], row: dict,
         f"shortage of attendance or failure to meet the prescribed "
         f"eligibility requirements.**"
     ), **para)
-    pdf.ln(4)
+    pdf.ln(GAP)
 
     low = _low_subjects(subjects, row)
     if low:
         pdf.multi_cell(text="The subject-wise attendance details for "
                             "subjects with lower attendance are given below "
                             "for your reference:", **para)
-        pdf.ln(4)
+        pdf.ln(GAP)
         with pdf.table(width=100, col_widths=(50, 50), align="LEFT",
                        line_height=6, padding=(0, 6),
                        headings_style=FontFace(emphasis="BOLD")) as table:
             table.row(["Subject", "Attendance"])
             for name, pct in low:
                 table.row([_safe(name), pct])
-        pdf.ln(4)
+        pdf.ln(GAP)
 
     pdf.multi_cell(text="You are requested to take this matter seriously "
                         "and advise your ward to attend all classes "
@@ -189,9 +195,21 @@ def _letter(pdf: FPDF, *, enrollment, subjects: list[dict], row: dict,
     pdf.multi_cell(text="For any clarification regarding attendance or "
                         "examination eligibility, kindly meet the **HoD / "
                         "Vice-Principal / Principal**.", **para)
-    pdf.ln(4)
+    pdf.ln(GAP)
+    # Sign-off block stays together: "Thanking you," + signature space +
+    # Principal / institute / city. Shrink the signature gap when the page
+    # is nearly full; if even the minimum will not fit, move the whole
+    # block to the next page rather than leave "Principal" orphaned.
+    lines = 3 + (1 if city else 0)
+    room = pdf.h - pdf.b_margin - pdf.get_y()
+    sign_space = min(SIGN_SPACE, room - lines * LINE)
+    if sign_space < SIGN_SPACE_MIN:
+        pdf.add_page()
+        sign_space = SIGN_SPACE
     pdf.set_font(FONT, "B", SIZE)
     pdf.cell(0, LINE, "Thanking you,", new_x="LMARGIN", new_y="NEXT")
+    # Blank space for the Principal's signature (client, 2026-12-03).
+    pdf.ln(sign_space)
     pdf.cell(0, LINE, "Principal", new_x="LMARGIN", new_y="NEXT")
     pdf.set_font(FONT, "", SIZE)
     pdf.cell(0, LINE, _safe(institute.name), new_x="LMARGIN", new_y="NEXT")

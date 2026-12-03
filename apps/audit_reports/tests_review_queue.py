@@ -4,8 +4,10 @@
   review keys the caller holds; a plain faculty gets `{}`.
 * Mark-as-reviewed on 0-Hour / Batch-mentor needs its key, refuses the
   report's own author, stamps reviewed_at / reviewed_by / remarks.
-* An edit to a reviewed report clears the marker (back in the queue);
-  the earlier remarks stay as history.
+* A reviewed 0-Hour report is locked for everyone (2026-12-03, as
+  Lessons); `audit.zero_hour.reopen` clears the marker (back in the
+  queue), the earlier remarks stay as history. Batch-mentor keeps the
+  older rule: an edit to a reviewed report clears the marker.
 * `?review=pending|done` filters both lists.
 * Module end counts PENDING; Faculty Feedback counts unreviewed.
 """
@@ -144,21 +146,47 @@ class ReviewQueueTests(TestCase):
         self.assertEqual(r.status_code, 403)
         self.assertIn("own report", r.data["detail"])
 
-    # --- edit resets ---------------------------------------------------
+    # --- review locks 0-Hour (2026-12-03, same as Lessons) ----------------
 
-    def test_edit_after_review_puts_report_back_in_queue(self):
+    def test_reviewed_zero_hour_is_locked_until_reopened(self):
         self._c(self.admin).post(
             reverse("zero-hour-review", args=[self.zh.id]),
             {"review_remarks": "Seen"}, format="json")
+        # Filler can neither edit nor delete; *_any holders are locked too.
         r = self._c(self.mentor).patch(
             reverse("zero-hour-detail", args=[self.zh.id]),
             {"agenda": "Portfolio v2"}, format="json")
+        self.assertEqual(r.status_code, 400, r.data)
+        self.assertIn("reviewed", r.data["detail"])
+        editor = _user_with("zh_editor", "academics.zero_hour.edit_any",
+                            "academics.zero_hour.delete_any")
+        self.assertEqual(self._c(editor).patch(
+            reverse("zero-hour-detail", args=[self.zh.id]),
+            {"agenda": "x"}, format="json").status_code, 400)
+        self.assertEqual(self._c(editor).delete(
+            reverse("zero-hour-detail", args=[self.zh.id])).status_code, 400)
+        # Reopen needs its own key; the review key alone is not enough.
+        self.assertEqual(self._c(self.zh_only).post(
+            reverse("zero-hour-reopen", args=[self.zh.id]),
+            {}, format="json").status_code, 403)
+        opener = _user_with("zh_opener", "audit.zero_hour.reopen")
+        r = self._c(opener).post(
+            reverse("zero-hour-reopen", args=[self.zh.id]),
+            {"review_remarks": "Fix the agenda"}, format="json")
         self.assertEqual(r.status_code, 200, r.data)
         self.assertIsNone(r.data["reviewed_at"])
         self.assertIsNone(r.data["reviewed_by"])
         self.assertEqual(r.data["review_remarks"], "Seen")  # history kept
         self.assertEqual(
             self._c(self.admin).get(reverse("audit-review-summary")).data["zero_hour"], 2)
+        # Unlocked: the filler edits again; reopening twice is refused.
+        r = self._c(self.mentor).patch(
+            reverse("zero-hour-detail", args=[self.zh.id]),
+            {"agenda": "Portfolio v2"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(self._c(opener).post(
+            reverse("zero-hour-reopen", args=[self.zh.id]),
+            {}, format="json").status_code, 400)
 
     # --- list filter ---------------------------------------------------
 

@@ -473,6 +473,7 @@ CATALOGUE = [
     ("academics", "academics.zero_hour.delete_any", "Delete anyone's 0-Hour report"),
     ("audit", "audit.zero_hour.view_all", "View all 0-Hour reports"),
     ("audit", "audit.zero_hour.review", "Mark a 0-Hour report as reviewed (dashboard count)"),
+    ("audit", "audit.zero_hour.reopen", "Reopen a reviewed 0-Hour report for edit (reviewed reports are locked)"),
     # Audit > Feedback.
     #
     # Student feedback is anonymous to the instructor — the API exposes

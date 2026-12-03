@@ -94,8 +94,8 @@ WATERMARK = (227, 237, 240)
 #: blank bands between them — client, 2026-12-02): the vertical pitch
 #: is just over one line of text divided by cos(angle).
 _WM_ANGLE = 21.0      # degrees, rising to the right
-_WM_PITCH = 5.0       # mm between lines, measured vertically
-_WM_SIZE = 12.0       # pt
+_WM_PITCH = 3.9       # mm between lines, measured vertically
+_WM_SIZE = 9.0        # pt (client 2026-12-03: smaller than the 12 pt first cut)
 _WM_STAGGER = 13.7    # mm each line starts earlier than the last
 
 

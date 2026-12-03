@@ -39,6 +39,7 @@ from .serializers import (
 )
 from .services import (
     generate_emp_code, make_thumbnail, provision_portal_user, regenerate_qr,
+    sync_portal_account,
 )
 from apps.common.filenames import content_disposition
 
@@ -508,6 +509,8 @@ class EmployeeDetailView(APIView):
             setattr(emp, k, v)
         emp.updated_by = u
         emp.save()
+        # Keep the portal login in step (email + name) with the master.
+        sync_portal_account(emp)
         if photo is not None:
             emp.photo.save("photo.jpg", make_thumbnail(photo), save=True)
         return Response(EmployeeDetailSerializer(emp, context={"request": request}).data)

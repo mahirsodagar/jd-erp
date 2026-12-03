@@ -111,6 +111,30 @@ def _unique_username_for(employee: Employee) -> str:
 
 
 @transaction.atomic
+def sync_portal_account(employee: Employee) -> bool:
+    """Mirror the Employee master onto its portal `User`: email_primary →
+    `User.email`, full name → `User.full_name`. The employee row is the
+    source of truth (2026-12-03: an email change on Employee master was
+    not reaching Admin › Users, so login-by-email and mails went to the
+    old address). Returns True when something changed. Callers must have
+    checked the email is not held by another user (the serializer does).
+    """
+    if not employee.user_account_id:
+        return False
+    acct = employee.user_account
+    fields = []
+    email = (employee.email_primary or "").strip()
+    if email and acct.email != email:
+        acct.email = email
+        fields.append("email")
+    if acct.full_name != employee.full_name:
+        acct.full_name = employee.full_name
+        fields.append("full_name")
+    if fields:
+        acct.save(update_fields=fields)
+    return bool(fields)
+
+
 def provision_portal_user(
     *,
     employee: Employee,

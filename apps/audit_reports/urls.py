@@ -15,6 +15,7 @@ from .views import (
     BatchMentorReportListCreateView,
     BatchMentorReportReviewView,
     ReviewSummaryView,
+    ZeroHourReportReopenView,
     ZeroHourReportReviewView,
     BatchProgressionView,
     ComplianceFlagDetailView,
@@ -125,6 +126,8 @@ urlpatterns = [
          name="zero-hour-list-create"),
     path("zero-hour/<int:pk>/review/", ZeroHourReportReviewView.as_view(),
          name="zero-hour-review"),
+    path("zero-hour/<int:pk>/reopen/", ZeroHourReportReopenView.as_view(),
+         name="zero-hour-reopen"),
     path("zero-hour/<int:pk>/", ZeroHourReportDetailView.as_view(),
          name="zero-hour-detail"),
 

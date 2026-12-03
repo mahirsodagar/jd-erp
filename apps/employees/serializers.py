@@ -318,6 +318,19 @@ class EmployeeCreateSerializer(_EmployeeWriteBase):
 class EmployeeUpdateSerializer(_EmployeeWriteBase):
     """HR/admin update — `emp_code` is read-only after create."""
 
+    def validate_email_primary(self, value):
+        # The portal account mirrors this address (services.sync_portal_account)
+        # and User.email is unique, so refuse an address another login holds.
+        from django.contrib.auth import get_user_model
+        own = getattr(self.instance, "user_account_id", None)
+        clash = get_user_model().objects.filter(email__iexact=value)
+        if own:
+            clash = clash.exclude(pk=own)
+        if clash.exists():
+            raise serializers.ValidationError(
+                "Another portal user already has this email.")
+        return value
+
     class Meta:
         model = Employee
         fields = [

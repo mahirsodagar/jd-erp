@@ -370,6 +370,8 @@ INTENTIONALLY_NOT_BACKFILLED: dict[str, str] = {
     # Review marker (2026-12-02): brand-new admin act, granted per role.
     "audit.batch_mentor.review": "new review marker; no pre-split equivalent",
     "audit.zero_hour.review": "new review marker; no pre-split equivalent",
+    # Reviewed 0-Hour reports lock (2026-12-03); unlocking is a new admin act.
+    "audit.zero_hour.reopen": "new admin unlock; no pre-split equivalent",
     # Student feedback and self-appraisals were equally immutable.
     "audit.feedback.edit_any": "no edit endpoint existed",
     "audit.feedback.delete_any": "no delete endpoint existed",

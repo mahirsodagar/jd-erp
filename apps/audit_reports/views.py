@@ -1204,6 +1204,19 @@ def _zh_can_delete(user, obj) -> bool:
             and has_perm(user, "academics.zero_hour.delete"))
 
 
+#: A reviewed 0-Hour report is frozen for everyone, filler and *_any
+#: holders alike — same rule as an approved Lesson plan (2026-12-03). An
+#: admin with `audit.zero_hour.reopen` clears the marker to unlock it.
+_ZH_LOCKED_EDIT = ("This 0-Hour report has been reviewed and can no longer "
+                   "be edited. An admin can reopen it if a change is really "
+                   "needed.")
+_ZH_LOCKED_DELETE = "A reviewed 0-Hour report cannot be deleted."
+
+
+def _zh_locked(obj) -> bool:
+    return obj.reviewed_at is not None
+
+
 class ZeroHourReportListCreateView(PaginatedAPIViewMixin, APIView):
     permission_classes = [IsAuthenticated]
     pagination_class = ZeroHourPagination
@@ -1302,10 +1315,12 @@ class ZeroHourReportDetailView(APIView):
         if not _zh_can_edit(u, obj):
             return Response({"detail": "Permission denied."},
                             status=http.HTTP_403_FORBIDDEN)
+        if _zh_locked(obj):
+            return Response({"detail": _ZH_LOCKED_EDIT},
+                            status=http.HTTP_400_BAD_REQUEST)
         s = ZeroHourReportSerializer(obj, data=request.data, partial=True)
         s.is_valid(raise_exception=True)
-        # A changed report has not been reviewed: back to the queue.
-        s.save(**_REVIEW_RESET)
+        s.save()
         return Response(s.data)
 
     def delete(self, request, pk):
@@ -1314,6 +1329,9 @@ class ZeroHourReportDetailView(APIView):
         if not _zh_can_delete(u, obj):
             return Response({"detail": "Permission denied."},
                             status=http.HTTP_403_FORBIDDEN)
+        if _zh_locked(obj):
+            return Response({"detail": _ZH_LOCKED_DELETE},
+                            status=http.HTTP_400_BAD_REQUEST)
         obj.delete()
         return Response(status=http.HTTP_204_NO_CONTENT)
 
@@ -1339,6 +1357,43 @@ class ZeroHourReportReviewView(APIView):
             request, obj, key="audit.zero_hour.review", own_check=is_own,
             serializer_cls=ZeroHourReportSerializer,
         )
+
+
+class ZeroHourReportReopenView(APIView):
+    """Admin unlock of a reviewed 0-Hour report (audit.zero_hour.reopen):
+    the review marker is cleared so the filler can edit again and the
+    report re-enters the review queue. The earlier remarks stay as
+    history. The filler is told on the bell."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        u = request.user
+        if not (u.is_superuser or has_perm(u, "audit.zero_hour.reopen")):
+            return Response({"detail": "Permission denied."},
+                            status=http.HTTP_403_FORBIDDEN)
+        try:
+            obj = ZeroHourReport.objects.select_related(
+                "batch", "batch__program", "mentor", "submitted_by").get(pk=pk)
+        except ZeroHourReport.DoesNotExist as e:
+            raise Http404 from e
+        if not _zh_locked(obj):
+            return Response(
+                {"detail": "Only a reviewed 0-Hour report can be reopened."},
+                status=http.HTTP_400_BAD_REQUEST)
+        s = ReportReviewSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        remarks = s.validated_data.get("review_remarks", "")
+        obj.reviewed_at = None
+        obj.reviewed_by = None
+        obj.save(update_fields=["reviewed_at", "reviewed_by", "updated_at"])
+        from apps.notifications.inapp import notify
+        body = f"{obj.batch.name} · {fmt_date(obj.report_date)}"
+        if remarks:
+            body += f" — {remarks}"
+        notify([obj.submitted_by], title="0-Hour report reopened for edit",
+               body=body, link="/academics/zero-hour", exclude_user=u)
+        return Response(ZeroHourReportSerializer(obj).data)
 
 
 # === 5. Student Feedback ============================================
