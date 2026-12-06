@@ -863,3 +863,32 @@ class ClosingAward(models.Model):
 
     def __str__(self):
         return f"ClosingAward(student={self.student_id}, batch={self.batch_id})"
+
+
+class ClosingExternalLink(models.Model):
+    """Batch-level "External link" section of the Closing Report
+    (client request 2026-12-06), shown above Awards & Portfolio.
+
+    Three free-text fields — Visits / Workshops / Display — each holding
+    text or a link, edited inline and upserted independently on blur.
+    One row per batch.
+    """
+
+    batch = models.OneToOneField(
+        "master.Batch", on_delete=models.CASCADE,
+        related_name="closing_external_link",
+    )
+    visits = models.TextField(blank=True)
+    workshops = models.TextField(blank=True)
+    display = models.TextField(blank=True)
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL,
+        related_name="closing_external_links_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"ClosingExternalLink(batch={self.batch_id})"

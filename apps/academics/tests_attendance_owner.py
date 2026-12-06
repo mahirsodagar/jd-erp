@@ -170,6 +170,80 @@ class AttendanceOwnerTests(TestCase):
         )
 
 
+class AttendanceAlreadyTakenTests(AttendanceOwnerTests):
+    """Client rule 2026-12-06: a faculty member marks a register ONCE.
+    A second save answers "Attendance Already Taken" until an admin
+    grants edit access (slot unlock), which one faculty save consumes.
+    Admins edit at any time."""
+
+    def _unlock(self):
+        ScheduleSlot.objects.filter(pk=self.slot.pk).update(
+            attendance_unlocked=True)
+
+    def test_faculty_second_save_is_refused(self):
+        self.client.force_authenticate(self.owner_user)
+        self.assertFalse(self.client.get(self.url).data["taken"])
+        self.assertFalse(self.client.get(self.url).data["edit_locked"])
+        self.assertEqual(self._mark().status_code, 200)
+        # The pre-marking unlock (window re-open) is consumed by the save.
+        self.slot.refresh_from_db()
+        self.assertFalse(self.slot.attendance_unlocked)
+        self._unlock()  # keep the window open; test the taken lock alone
+        res = self.client.get(self.url)
+        self.assertTrue(res.data["taken"])
+        self.assertEqual(res.data["taken_by"], "Ann")
+        # ... but the unlock is also the admin grant, so not locked yet.
+        self.assertFalse(res.data["edit_locked"])
+        ScheduleSlot.objects.filter(pk=self.slot.pk).update(
+            attendance_unlocked=False)
+        # Window now closed too; the taken lock answers first.
+        res = self.client.get(self.url)
+        self.assertTrue(res.data["edit_locked"])
+        res = self._mark()
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("Attendance Already Taken", res.data["detail"])
+
+    def test_admin_grant_allows_exactly_one_faculty_edit(self):
+        self.client.force_authenticate(self.owner_user)
+        self.assertEqual(self._mark().status_code, 200)
+        self.assertEqual(self._mark().status_code, 400)
+        # Admin grants edit access.
+        self.client.force_authenticate(self.admin_user)
+        res = self.client.post(
+            reverse("attendance-unlock", args=[self.slot.pk]))
+        self.assertEqual(res.status_code, 403)  # needs the freeze key
+        perm, _ = Permission.objects.get_or_create(
+            key="academics.attendance.freeze",
+            defaults={"module": "academics", "label": "Freeze"})
+        Role.objects.get(name="Academic Admin").permissions.add(perm)
+        res = self.client.post(
+            reverse("attendance-unlock", args=[self.slot.pk]))
+        self.assertEqual(res.status_code, 200)
+        # Faculty edits once ...
+        self.client.force_authenticate(self.owner_user)
+        self.assertFalse(self.client.get(self.url).data["edit_locked"])
+        self.assertEqual(self._mark().status_code, 200)
+        # ... and the grant is consumed.
+        self.slot.refresh_from_db()
+        self.assertFalse(self.slot.attendance_unlocked)
+        self.assertTrue(self.client.get(self.url).data["edit_locked"])
+        self.assertEqual(self._mark().status_code, 400)
+
+    def test_admin_edits_any_time_without_consuming_unlock(self):
+        self.client.force_authenticate(self.owner_user)
+        self.assertEqual(self._mark().status_code, 200)
+        self._unlock()
+        self.client.force_authenticate(self.admin_user)
+        res = self.client.get(self.url)
+        self.assertTrue(res.data["taken"])
+        self.assertTrue(res.data["is_admin"])
+        self.assertFalse(res.data["edit_locked"])
+        self.assertEqual(self._mark().status_code, 200)
+        self.assertEqual(self._mark().status_code, 200)
+        self.slot.refresh_from_db()
+        self.assertTrue(self.slot.attendance_unlocked)
+
+
 class DropMarkAnyFromFacultyRolesTests(TestCase):
     def test_migration_logic_removes_key_from_faculty_and_hod_only(self):
         from importlib import import_module

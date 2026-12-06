@@ -14,6 +14,55 @@ METHOD_PERM_SUFFIX = {
 }
 
 
+OWN_CAMPUS_ONLY_KEY = "master.campus.view_own_only"
+
+#: Keys whose meaning is "see data from EVERY campus, not just mine" but
+#: whose name does not end in `.view_all_campuses`. Together with that
+#: suffix rule they form the campus-wide set that
+#: `master.campus.view_own_only` switches off (see `is_campus_wide_key`).
+#: Keys like `leads.lead.view_all` or `audit.*.view_all` are NOT campus
+#: scopes — they widen from "mine" to "everyone's" — so they stay.
+CAMPUS_WIDE_KEYS = frozenset({
+    "leaves.report.view_all",
+    "fees.receipt.view_all",
+    "academics.schedule.view_all",
+    "academics.lesson.view_all",
+    "student_leaves.report.view_all",
+    "student_documents.view_all",
+})
+
+
+def is_campus_wide_key(key: str) -> bool:
+    return key.endswith(".view_all_campuses") or key in CAMPUS_WIDE_KEYS
+
+
+def own_campus_only(user) -> bool:
+    """True when the user's campus lists AND campus-scoped data must be
+    narrowed to the campuses assigned on their account (`User.campuses`).
+
+    `master.campus.view_own_only` is a RESTRICTIVE key: holding it takes
+    access away, so superusers are never narrowed even though `has_perm`
+    says yes to every key for them.
+    """
+    if not user or not user.is_authenticated or user.is_superuser:
+        return False
+    return user.roles.filter(permissions__key=OWN_CAMPUS_ONLY_KEY).exists()
+
+
+def role_has(user, key: str) -> bool:
+    """Raw "one of the user's roles carries this key" check, WITHOUT the
+    superuser bypass — the single place every per-app `_has` copy should
+    call. A campus-wide key (`*.view_all_campuses`, `CAMPUS_WIDE_KEYS`)
+    reads as NOT held while the user holds `master.campus.view_own_only`,
+    so every module's campus scoping falls back to `User.campuses`.
+    """
+    if not user or not user.is_authenticated:
+        return False
+    if is_campus_wide_key(key) and own_campus_only(user):
+        return False
+    return user.roles.filter(permissions__key=key).exists()
+
+
 def has_perm(user, key: str) -> bool:
     """Module-level check, mirroring the helpers in the other apps.
 
@@ -23,10 +72,15 @@ def has_perm(user, key: str) -> bool:
     """
     if not user or not user.is_authenticated:
         return False
-    return bool(
-        user.is_superuser
-        or user.roles.filter(permissions__key=key).exists()
-    )
+    return bool(user.is_superuser or role_has(user, key))
+
+
+def scope_campuses(qs, user):
+    """Narrow a Campus queryset to the user's own campuses when they hold
+    `master.campus.view_own_only`. No campuses assigned ⇒ empty."""
+    if own_campus_only(user):
+        return qs.filter(pk__in=user.campuses.values_list("pk", flat=True))
+    return qs
 
 
 class HasPerm(BasePermission):
@@ -65,4 +119,4 @@ class HasPerm(BasePermission):
         perm = self._resolve(request, view)
         if not perm:
             return True
-        return user.roles.filter(permissions__key=perm).exists()
+        return role_has(user, perm)

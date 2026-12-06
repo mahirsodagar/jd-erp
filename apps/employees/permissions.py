@@ -1,8 +1,11 @@
 from rest_framework.permissions import BasePermission
 
+from apps.accounts.permissions import role_has
+
 
 def _has(user, key: str) -> bool:
-    return user.is_authenticated and user.roles.filter(permissions__key=key).exists()
+    # `role_has` hides campus-wide keys for `master.campus.view_own_only`.
+    return role_has(user, key)
 
 
 def can_view_all_campuses(user) -> bool:

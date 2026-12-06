@@ -139,7 +139,14 @@ class UserSerializer(serializers.ModelSerializer):
         qs = Permission.objects.all() if obj.is_superuser else (
             Permission.objects.filter(roles__users=obj).distinct()
         )
-        return list(qs.values_list("key", flat=True))
+        keys = list(qs.values_list("key", flat=True))
+        # `master.campus.view_own_only` switches the campus-wide keys off
+        # on the backend (see accounts.permissions.role_has); hide them
+        # here too so the frontend's `useCan` checks agree.
+        from .permissions import is_campus_wide_key, own_campus_only
+        if own_campus_only(obj):
+            keys = [k for k in keys if not is_campus_wide_key(k)]
+        return keys
 
     def get_modules(self, obj):
         qs = Permission.objects.all() if obj.is_superuser else (

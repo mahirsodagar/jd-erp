@@ -7,7 +7,10 @@ batch it composes a single document:
      dates (derived from the batch's scheduled-slot date extremes).
   B. Mentor details — one row per module actually taught to the batch,
      with the instructor(s) who taught it and the teaching start/end.
-  C. Student awards — one row per ACTIVE / ALUMNI student with a
+  C. External link — batch-level Visits / Workshops / Display text-or-
+     link fields (``ClosingExternalLink``), added 2026-12-06 and shown
+     above the awards table.
+  D. Student awards — one row per ACTIVE / ALUMNI student with a
      computed attendance %, plus the editable Awards / Portfolio /
      Remarks fields (stored in ``ClosingAward``).
 
@@ -21,7 +24,9 @@ from django.db.models import Count, Max, Min, Q
 from apps.admissions.models import Enrollment
 from apps.master.models import Batch
 
-from .models import Attendance, ClosingAward, ScheduleSlot
+from .models import Attendance, ClosingAward, ClosingExternalLink, ScheduleSlot
+
+EXTERNAL_LINK_FIELDS = ("visits", "workshops", "display")
 
 PRESENT_LIKE = ("PRESENT", "LATE")
 
@@ -139,8 +144,32 @@ def closing_report(batch) -> dict:
     return {
         "header": header,
         "mentor_details": mentor_details,
+        "external_links": external_links_for(batch),
         "students": students,
     }
+
+
+def external_links_for(batch) -> dict:
+    """The batch's External link section as ``{visits, workshops, display}``,
+    empty strings when nothing has been saved yet."""
+    link = ClosingExternalLink.objects.filter(batch=batch).first()
+    return {f: (getattr(link, f) if link else "") for f in EXTERNAL_LINK_FIELDS}
+
+
+def save_external_links(*, batch, user=None, **fields) -> ClosingExternalLink:
+    """Upsert the batch-level Visits / Workshops / Display values. Only
+    the supplied fields are written."""
+    allowed = {k: (v or "").strip()
+               for k, v in fields.items()
+               if k in EXTERNAL_LINK_FIELDS}
+    obj, created = ClosingExternalLink.objects.get_or_create(
+        batch=batch, defaults={**allowed, "created_by": user},
+    )
+    if not created and allowed:
+        for k, v in allowed.items():
+            setattr(obj, k, v)
+        obj.save(update_fields=[*allowed.keys(), "updated_at"])
+    return obj
 
 
 def save_award(*, student, batch, user=None, **fields) -> ClosingAward:

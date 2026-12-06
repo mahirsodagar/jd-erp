@@ -8,6 +8,7 @@ from .batch_report_views import (
 )
 from .closing_report_views import (
     ClosingAwardSaveView,
+    ClosingExternalLinkSaveView,
     ClosingReportView,
 )
 from .attendance_report_views import (
@@ -141,6 +142,9 @@ urlpatterns = [
          name="closing-report"),
     path("closing-report/<int:pk>/award/", ClosingAwardSaveView.as_view(),
          name="closing-report-award"),
+    path("closing-report/<int:pk>/external-links/",
+         ClosingExternalLinkSaveView.as_view(),
+         name="closing-report-external-links"),
 
     # G.3 — Assignments + Marks + Transcript
     path("assignments/", AssignmentListCreateView.as_view(), name="assignment-list-create"),

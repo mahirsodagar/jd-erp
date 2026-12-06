@@ -108,3 +108,30 @@ class ClosingAwardSaveView(APIView):
             "portfolio": obj.portfolio,
             "remarks": obj.remarks,
         })
+
+
+class ClosingExternalLinkSaveView(APIView):
+    """PATCH — upsert the batch-level External link section (Visits /
+    Workshops / Display; text or a URL). Body: any of the three keys —
+    only the supplied ones are written. Same `edit` key and campus scope
+    as the awards."""
+
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, pk):
+        if not _can_edit(request.user):
+            return _deny()
+        batch = _get_batch(pk)
+        if not _in_scope(request.user, batch):
+            raise Http404
+        data = request.data or {}
+        fields = {k: data[k] for k in reports.EXTERNAL_LINK_FIELDS if k in data}
+        if not fields:
+            return Response({"detail": "Nothing to update."},
+                            status=http.HTTP_400_BAD_REQUEST)
+        for k, v in fields.items():
+            if v is not None and not isinstance(v, str):
+                return Response({k: ["Must be text."]},
+                                status=http.HTTP_400_BAD_REQUEST)
+        reports.save_external_links(batch=batch, user=request.user, **fields)
+        return Response({"batch": batch.id, **reports.external_links_for(batch)})

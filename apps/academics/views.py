@@ -558,6 +558,39 @@ def _can_mark_attendance(user, slot: ScheduleSlot) -> bool:
     return has_perm(user, "academics.attendance.mark")
 
 
+def _is_attendance_admin(user) -> bool:
+    """Admin override holders edit any register at any time."""
+    return user.is_superuser or has_perm(user, "academics.attendance.mark")
+
+
+def _attendance_taken(slot: ScheduleSlot) -> bool:
+    return Attendance.objects.filter(schedule_slot=slot).exists()
+
+
+def _edit_locked(user, slot: ScheduleSlot) -> bool:
+    """Client rule 2026-12-06: once the assigned faculty member has taken
+    attendance, they may not mark or edit it again — "Attendance Already
+    Taken". Admins (`academics.attendance.mark` / superuser) edit freely.
+    A faculty correction needs an admin to grant edit access, which is the
+    existing slot unlock (`attendance_unlocked`) and is consumed by the
+    faculty member's next save (see `AttendanceRosterView.post`)."""
+    if _is_attendance_admin(user):
+        return False
+    return _attendance_taken(slot) and not slot.attendance_unlocked
+
+
+def _user_display_name(user) -> str:
+    from apps.fees.services.pdf import user_display_name
+    return user_display_name(user)
+
+
+ALREADY_TAKEN_MESSAGE = (
+    "Attendance Already Taken. Attendance for this class has already been "
+    "recorded and cannot be changed. If a correction is needed, please "
+    "email the Admin team to request edit access."
+)
+
+
 class AttendanceRosterView(APIView):
     """`GET` — returns the slot's roster + each student's current
     attendance row (or null). `POST` — bulk mark.
@@ -584,7 +617,10 @@ class AttendanceRosterView(APIView):
         existing = {
             a.student_id: a
             for a in Attendance.objects.filter(schedule_slot=slot)
+            .select_related("marked_by")
         }
+        latest = max(existing.values(), key=lambda a: a.marked_at,
+                     default=None)
         rows = []
         for enr in roster_for(slot):
             s = enr.student
@@ -615,6 +651,17 @@ class AttendanceRosterView(APIView):
             # or admin override). A view_roster-only reader gets False
             # and the UI locks the register instead of failing on save.
             "can_mark": _can_mark_attendance(request.user, slot),
+            # Already-taken lock (2026-12-06). `taken` = any row saved;
+            # `edit_locked` = THIS user may not write again until an admin
+            # grants edit access (unlock). Admins are never edit-locked.
+            "taken": latest is not None,
+            "taken_at": latest.marked_at if latest else None,
+            "taken_by": (
+                _user_display_name(latest.marked_by)
+                if latest and latest.marked_by_id else None
+            ),
+            "edit_locked": _edit_locked(request.user, slot),
+            "is_admin": _is_attendance_admin(request.user),
             "roster": rows,
         })
 
@@ -633,6 +680,12 @@ class AttendanceRosterView(APIView):
                            "be marked for a cancelled slot."},
                 status=http.HTTP_400_BAD_REQUEST,
             )
+
+        # Faculty mark a register ONCE. A second save is refused until an
+        # admin grants edit access (unlock); admins always pass.
+        if _edit_locked(request.user, slot):
+            return Response({"detail": ALREADY_TAKEN_MESSAGE},
+                            status=http.HTTP_400_BAD_REQUEST)
 
         if slot.attendance_frozen and not has_perm(
             request.user, "academics.attendance.edit_frozen"
@@ -678,6 +731,11 @@ class AttendanceRosterView(APIView):
         if remarks is not None:
             slot.notes = remarks.strip()
             slot.save(update_fields=["notes"])
+
+        # Admin-granted edit access is single-use: the faculty member's
+        # save consumes it, so the register locks again right away.
+        if slot.attendance_unlocked and not _is_attendance_admin(request.user):
+            relock_attendance(slot=slot, by_user=request.user)
 
         # Absent SMS/email/WhatsApp go out automatically once the register
         # is saved (institute policy). The helper skips students who were

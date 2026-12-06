@@ -65,6 +65,15 @@ CATALOGUE = [
 
     # Module B — Lead Management / CRM
     *_crud("master", "master.campus", "campuses"),
+    # RESTRICTIVE key (2026-12-06): a role holding it sees only the
+    # campuses assigned on the user's account (User.campuses) — in every
+    # campus list / picker (`/campuses/`, `/campuses/options/`) AND in
+    # every campus-scoped data list: the `*.view_all_campuses` keys and
+    # the campus-wide `*.view_all` ones read as not held
+    # (accounts.permissions.role_has / CAMPUS_WIDE_KEYS). No campuses
+    # assigned ⇒ empty. Superusers are never narrowed. Excluded from the
+    # Admin role on purpose (see RESTRICTIVE_KEYS).
+    ("master", "master.campus.view_own_only", "View only own campus"),
     *_crud("master", "master.program", "programs"),
     *_crud("master", "master.source", "lead sources"),
 
@@ -662,6 +671,13 @@ CATALOGUE = [
 ]
 
 
+# Keys that TAKE access away when held. "Everything" roles (Admin) must
+# never receive them, or the role would be narrower than a plain one.
+RESTRICTIVE_KEYS = frozenset({
+    "master.campus.view_own_only",
+})
+
+
 def seed_permissions():
     keys = set()
     for module, key, label in CATALOGUE:
@@ -689,7 +705,9 @@ def seed_admin_role():
     )
     role.is_system = True
     role.save(update_fields=["is_system"])
-    role.permissions.set(Permission.objects.all())
+    role.permissions.set(
+        Permission.objects.exclude(key__in=RESTRICTIVE_KEYS)
+    )
     return role
 
 

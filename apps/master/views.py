@@ -5,7 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.permissions import HasPerm
+from apps.accounts.permissions import HasPerm, scope_campuses
 
 from .models import (
     AcademicYear, Batch, Campus, City, Classroom, Course, CurriculumMapping,
@@ -65,7 +65,8 @@ class CampusListCreateView(APIView):
     perm_base = "master.campus"
 
     def get(self, request):
-        qs = Campus.objects.all()
+        # `master.campus.view_own_only` narrows to the user's campuses.
+        qs = scope_campuses(Campus.objects.all(), request.user)
         if request.query_params.get("active") == "1":
             qs = qs.filter(is_active=True)
         return Response(
@@ -87,6 +88,12 @@ class CampusDetailView(_MasterDetailMixin, APIView):
     perm_base = "master.campus"
     model = Campus
     serializer = CampusSerializer
+
+    def _obj(self, pk):
+        # Own-campus-only users cannot open another campus's record.
+        return get_object_or_404(
+            scope_campuses(Campus.objects.all(), self.request.user), pk=pk,
+        )
 
     def get(self, request, pk):
         return Response(
@@ -128,7 +135,10 @@ class CampusOptionsView(APIView):
         if getattr(u, "student", None) is not None and not u.is_superuser:
             return Response({"detail": "Permission denied."},
                             status=status.HTTP_403_FORBIDDEN)
-        qs = Campus.objects.filter(is_active=True).order_by("name")
+        # `master.campus.view_own_only` narrows to the user's campuses.
+        qs = scope_campuses(
+            Campus.objects.filter(is_active=True), u,
+        ).order_by("name")
         return Response([
             {"id": c.id, "name": c.name, "code": c.code} for c in qs
         ])

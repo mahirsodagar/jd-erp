@@ -8,16 +8,16 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.permissions import role_has
+
 from . import services
 from .models import DocumentRequest
 from .serializers import DecideDocumentSerializer, DocumentRequestSerializer
 
 
 def _has_perm(user, key: str) -> bool:
-    return user.is_authenticated and (
-        user.is_superuser
-        or user.roles.filter(permissions__key=key).exists()
-    )
+    # `role_has` hides campus-wide keys for `master.campus.view_own_only`.
+    return user.is_authenticated and (user.is_superuser or role_has(user, key))
 
 
 class DocumentRequestListView(APIView):
