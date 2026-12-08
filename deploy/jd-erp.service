@@ -1,0 +1,16 @@
+[Unit]
+Description=JD-ERP Django Backend (Gunicorn)
+After=network.target mysql.service
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/jd-erp
+ExecStart=/var/www/jd-erp/venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8002 --workers 3 --timeout 120
+Restart=always
+RestartSec=3
+Environment=LANG=en_US.UTF-8
+Environment=LC_ALL=en_US.UTF-8
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+# >>> jd-erp jobs (managed by client-vps-setup.sh) >>>
+# All three are DISABLED (commented) until cutover is approved.
+# Enable: sudo crontab -u www-data -e  and remove the leading '#' of each job line.
+# every 5 min: read the leads mailbox (IMAP) and create leads
+#*/5 * * * * cd /var/www/jd-erp && venv/bin/python manage.py fetch_lead_emails >> /var/www/jd-erp/logs/lead_mail.log 2>&1
+# every 10 min: send queued notifications (e-mail / SMS / WhatsApp)
+#*/10 * * * * cd /var/www/jd-erp && venv/bin/python manage.py process_notifications >> /var/www/jd-erp/logs/notifications.log 2>&1
+# daily 03:30 IST: fee installment due reminders
+#30 3 * * * cd /var/www/jd-erp && venv/bin/python manage.py notify_installments_due >> /var/www/jd-erp/logs/installments_due.log 2>&1
+# <<< jd-erp jobs <<<

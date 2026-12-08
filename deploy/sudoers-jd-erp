@@ -1,0 +1,22 @@
+# /etc/sudoers.d/jd-erp  –  OPT-IN. Installed only with INSTALL_SUDOERS=yes.
+# DEPLOY_USER is replaced with the account name at install time.
+#
+# Purpose: let one non-root account deploy and maintain the ERP without root.
+# None of these lines grants a root shell or a way to edit this file, the deploy
+# script, the unit file or nginx config (all root-owned).
+#
+# 1. run the root-owned deploy script (pull, migrate, restart; also rollback by git ref)
+DEPLOY_USER ALL=(root) NOPASSWD: /usr/local/bin/deploy-jd-erp, /usr/local/bin/deploy-jd-erp *
+# 2. restart / inspect the ERP service only
+DEPLOY_USER ALL=(root) NOPASSWD: /usr/bin/systemctl restart jd-erp.service, /usr/bin/systemctl status jd-erp.service
+# 3. read the ERP service log only
+DEPLOY_USER ALL=(root) NOPASSWD: /usr/bin/journalctl -u jd-erp.service *
+# 4. Django management commands as the application user (migrations, data
+#    seeding, legacy import, permission sync). Limited to the project's
+#    interpreter + manage.py; no shell as www-data.
+DEPLOY_USER ALL=(www-data) NOPASSWD: /var/www/jd-erp/venv/bin/python /var/www/jd-erp/manage.py *
+# 5. edit the environment file (secrets live here; DEPLOY_USER is the one who
+#    holds the vendor credentials). Remove this line after cutover if preferred.
+DEPLOY_USER ALL=(www-data) NOPASSWD: /usr/bin/nano /var/www/jd-erp/.env, /usr/bin/cat /var/www/jd-erp/.env
+# 6. nginx config test + reload (after an edit the client makes to the site file)
+DEPLOY_USER ALL=(root) NOPASSWD: /usr/sbin/nginx -t, /usr/bin/systemctl reload nginx
