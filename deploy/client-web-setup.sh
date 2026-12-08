@@ -57,7 +57,9 @@ ssh-keyscan -t ed25519 github.com 2>/dev/null > "$KEY_DIR/known_hosts"
 chown "$APP_USER:$APP_USER" "$KEY_DIR"/*
 GIT_SSH="ssh -i $KEY_DIR/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=$KEY_DIR/known_hosts"
 
-if [[ ! -d $SRC/.git ]]; then
+# "cloned" = a commit is checked out; a .git left by an interrupted run is redone.
+if ! as_app git -C "$SRC" rev-parse --verify -q HEAD >/dev/null 2>&1; then
+  rm -rf "$SRC/.git"
   cat <<EOF
 
   >>> ACTION: add this READ-ONLY deploy key to the FRONTEND repository
@@ -67,6 +69,10 @@ $(cat "$KEY_DIR/id_ed25519.pub")
 
 EOF
   read -r -p "  Press Enter once the deploy key is added (Ctrl-C to stop; re-run resumes here) ..."
+  until as_app $GIT_SSH -T git@github.com 2>&1 | grep -q "successfully authenticated"; do
+    echo "  GitHub does not accept the key yet. Check it is added to $WEB_REPO (not another repo)."
+    read -r -p "  Press Enter to try again ..."
+  done
   as_app git -C "$SRC" init -q -b "$WEB_BRANCH"
   as_app git -C "$SRC" config core.sshCommand "$GIT_SSH"
   as_app git -C "$SRC" remote add origin "$WEB_REPO"
