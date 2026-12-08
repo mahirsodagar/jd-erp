@@ -24,7 +24,14 @@ Nothing is deleted or changed on either source server during the migration. Sour
 - Exit: smoke list (section 6) passes over HTTP. You confirm DNS hostname and we issue TLS together.
 
 ### Phase 1 – Rehearsal with real data (after DNS + HTTPS)
-1. Dump source A on Hostinger, copy to the new VPS, verify checksum, restore into `jd_erp_db` (replaces the dummy data).
+0. **Wipe the test data first.** Nothing from Phase 0 is kept or merged. The database is dropped and recreated empty, and the uploads folder is emptied, before any real data is loaded:
+   ```
+   systemctl stop jd-erp.service
+   mysql -e "DROP DATABASE jd_erp_db; CREATE DATABASE jd_erp_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+   rm -rf /var/www/jd-erp/media/* && chown www-data:www-data /var/www/jd-erp/media
+   ```
+   The `jd_erp` user and its grant survive a drop/create. The same wipe is repeated before every rehearsal run and once more at cutover, so each load starts from zero.
+1. Dump source A on Hostinger, copy to the new VPS, verify checksum, restore into the empty `jd_erp_db`.
 2. `rsync` source A uploads (80 MB), verify with a checksum manifest.
 3. Copy source B dump + 45 GB uploads to a staging folder on the new VPS (`/var/www/jd-erp-legacy/`, root-only). Verify checksums.
 4. Run the legacy import in `--dry-run` mode: prints would-create / would-update / rejected counts per module and writes a rejects CSV. Nothing is written.
@@ -42,7 +49,7 @@ Rollback during rehearsal: the new VPS holds no live traffic yet, so rollback is
 | T-7 d | You lower DNS TTL for the API hostname to 300 s. Vendor contacts (HDFC SmartGateway, Razorpay, BulkSMS, XIRCLS) confirmed available. | – |
 | T0 | Staff stop data entry. Hostinger API put into maintenance (HTTP 503 page). Hostinger snapshot taken. | **R0**: turn maintenance off, nothing changed |
 | T0+15 min | Final dump of source A + rsync of its uploads to the new VPS. Checksums compared. | R0 |
-| T0+30 min | Restore dump into `jd_erp_db` on the new VPS (replacing rehearsal data). Run migrations. `migrate_permissions` (add-only). | R0 |
+| T0+30 min | Wipe (Phase 1 step 0), then restore dump into the empty `jd_erp_db`, copy uploads. Run migrations. `migrate_permissions` (add-only). | R0 |
 | T0+45 min | Re-run the legacy import on top (idempotent; only rows changed since rehearsal are touched). Reconciliation. Module owners confirm counts. | R0 |
 | T0+2 h | Enable crontab jobs, switch `.env` to live e-mail/SMS/gateway settings, restart service. | R0 |
 | T0+2.5 h | DNS A record → new VPS. Webhooks re-registered (SmartGateway both merchants, Razorpay, website lead form). Netlify env `VITE_API_URL` updated and redeployed. | **R1**: DNS back to Hostinger, webhooks back, maintenance off. Anything entered on the new system after this point is lost. |
