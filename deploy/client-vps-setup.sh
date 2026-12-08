@@ -148,7 +148,7 @@ EOF
   as_app git -C "$APP_DIR" checkout -q -f -B "$GIT_BRANCH" "origin/$GIT_BRANCH"
   as_app git -C "$APP_DIR" branch -q --set-upstream-to "origin/$GIT_BRANCH"
 fi
-echo "checked out $(git -C "$APP_DIR" rev-parse --short HEAD) from $GIT_REPO"
+echo "checked out $(as_app git -C "$APP_DIR" rev-parse --short HEAD) from $GIT_REPO"
 
 if [[ ! -x $APP_DIR/venv/bin/python ]]; then
   as_app $PY -m venv "$APP_DIR/venv"
