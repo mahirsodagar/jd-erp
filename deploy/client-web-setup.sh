@@ -8,7 +8,7 @@
 #   1  Node.js 22 LTS from NodeSource (Ubuntu's nodejs 18 is too old for Vite 8)
 #   2  /var/www/jd-erp-web-src (source + build, owner www-data), second
 #      read-only deploy key for the FRONTEND repository, first clone
-#   3  /var/www/jd-erp-web-src/.env.production  -> VITE_API_URL=https://api.dkul.in/api/
+#   3  /var/www/jd-erp-web-src/.env.production  -> VITE_API_URL=https://api.dkul.in  (no /api suffix)
 #   4  /usr/local/bin/deploy-jd-erp-web (root-owned), first build + publish
 #      to /var/www/jd-erp-web
 #   5  nginx site erp-dkul-in (HTTP; run certbot afterwards, see end)
@@ -20,7 +20,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 WEB_REPO="${WEB_REPO:-}"
 WEB_BRANCH="${WEB_BRANCH:-main}"
-API_URL="${API_URL:-https://api.dkul.in/api/}"
+API_URL="${API_URL:-https://api.dkul.in}"   # ORIGIN only: the app appends /api/... itself
 WEB_HOST="${WEB_HOST:-erp.dkul.in}"
 SRC=/var/www/jd-erp-web-src
 WEB=/var/www/jd-erp-web
