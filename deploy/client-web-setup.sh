@@ -69,8 +69,12 @@ $(cat "$KEY_DIR/id_ed25519.pub")
 
 EOF
   read -r -p "  Press Enter once the deploy key is added (Ctrl-C to stop; re-run resumes here) ..."
-  until as_app $GIT_SSH -T git@github.com 2>&1 | grep -q "successfully authenticated"; do
-    echo "  GitHub does not accept the key yet. Check it is added to $WEB_REPO (not another repo)."
+  # GitHub's test login always exits 1, so test the message, not the exit code.
+  while :; do
+    out=$(as_app $GIT_SSH -T git@github.com 2>&1 </dev/null || true)
+    [[ $out == *"successfully authenticated"* ]] && break
+    echo "  GitHub does not accept the key yet ($out)."
+    echo "  Check it is added to $WEB_REPO (not another repo)."
     read -r -p "  Press Enter to try again ..."
   done
   as_app git -C "$SRC" init -q -b "$WEB_BRANCH"
