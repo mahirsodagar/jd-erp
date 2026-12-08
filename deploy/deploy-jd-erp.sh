@@ -19,7 +19,7 @@ LOG=/var/log/jd-erp-deploys.log
 as_app() { sudo -u "$APP_USER" -H env HOME=/tmp "$@"; }
 
 cd "$APP_DIR"
-BEFORE=$(git rev-parse --short HEAD)
+BEFORE=$(as_app git -C "$APP_DIR" rev-parse --short HEAD)
 
 echo "==> pre-deploy DB dump"
 umask 077
@@ -47,6 +47,6 @@ systemctl reload nginx
 sleep 2
 systemctl is-active --quiet jd-erp.service || { echo "jd-erp.service is NOT running"; journalctl -u jd-erp.service -n 30 --no-pager; exit 1; }
 
-AFTER=$(git rev-parse --short HEAD)
+AFTER=$(as_app git -C "$APP_DIR" rev-parse --short HEAD)
 echo "$TS  $BEFORE -> $AFTER  ($(whoami), ref=${REF:-main})" >> "$LOG"
 echo "Deployed backend $AFTER (was $BEFORE). Rollback: deploy-jd-erp $BEFORE"
