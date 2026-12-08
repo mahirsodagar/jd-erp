@@ -6,7 +6,7 @@
 # script, the unit file or nginx config (all root-owned).
 #
 # 1. run the root-owned deploy script (pull, migrate, restart; also rollback by git ref)
-DEPLOY_USER ALL=(root) NOPASSWD: /usr/local/bin/deploy-jd-erp, /usr/local/bin/deploy-jd-erp *
+DEPLOY_USER ALL=(root) NOPASSWD: /usr/local/bin/deploy-jd-erp, /usr/local/bin/deploy-jd-erp *, /usr/local/bin/deploy-jd-erp-web, /usr/local/bin/deploy-jd-erp-web *
 # 2. restart / inspect the ERP service only
 DEPLOY_USER ALL=(root) NOPASSWD: /usr/bin/systemctl restart jd-erp.service, /usr/bin/systemctl status jd-erp.service
 # 3. read the ERP service log only
