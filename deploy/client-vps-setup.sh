@@ -182,8 +182,10 @@ DEBUG=False
 SECRET_KEY=$(openssl rand -base64 50 | tr -d '\n=/+')
 ALLOWED_HOSTS=$SERVER_IP,127.0.0.1,localhost
 DATABASE_URL=mysql://$DB_USER:$DB_PASS@127.0.0.1:3306/$DB_NAME
-CORS_ALLOWED_ORIGINS=https://jdsd.netlify.app
-CSRF_TRUSTED_ORIGINS=https://jdsd.netlify.app
+CORS_ALLOWED_ORIGINS=https://erp.dkul.in
+CSRF_TRUSTED_ORIGINS=https://erp.dkul.in
+FRONTEND_BASE_URL=https://erp.dkul.in
+SMARTGATEWAY_PUBLIC_BASE_URL=https://api.dkul.in
 MEDIA_ACCEL_PREFIX=/protected-media/
 CACHE_URL=dbcache://jd_erp_cache
 DRF_NUM_PROXIES=1

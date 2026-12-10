@@ -177,7 +177,7 @@ def send_application_link(*, lead: Lead, institute_key: str, actor=None) -> dict
     institute_label = payment["payee_name"]
 
     token = _ensure_token(lead)
-    base = getattr(settings, "FRONTEND_BASE_URL", "https://jdsd.netlify.app").rstrip("/")
+    base = getattr(settings, "FRONTEND_BASE_URL", "https://erp.dkul.in").rstrip("/")
     long_url = f"{base}/#/apply/{token}"
     short_url = shorten(long_url)
 
@@ -621,7 +621,7 @@ def send_entrance_exam_link(*, attempt, actor=None) -> dict:
             "sending links to candidates.",
         )
 
-    base = getattr(settings, "FRONTEND_BASE_URL", "https://jdsd.netlify.app").rstrip("/")
+    base = getattr(settings, "FRONTEND_BASE_URL", "https://erp.dkul.in").rstrip("/")
     # Hash router — mirrors `examLink()` in the SPA (src/lib/examLink.ts).
     url = f"{base}/#/exam/{attempt.access_token}"
 

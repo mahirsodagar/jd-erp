@@ -21,7 +21,7 @@ and troubleshooting.
 | Web server | nginx site **`jd-erp`** (reverse proxy + static/media) |
 | Database | MySQL **`jd_erp_db`** (user `jd_erp`) |
 | Repo | github.com/mahirsodagar/jd-erp, branch **`main`** |
-| Frontend | React on **Netlify** (`https://jdsd.netlify.app`) — not on the VPS |
+| Frontend | React on **Netlify** (`https://erp.dkul.in`) — not on the VPS |
 | Deploy command | `deploy-jd-erp` (on the VPS) |
 
 **This is a shared VPS.** It also runs two unrelated production apps —
@@ -234,9 +234,9 @@ the server only):
 DEBUG=False
 ALLOWED_HOSTS=dkul.jediiians.com,187.127.142.10
 DATABASE_URL=mysql://jd_erp:***@127.0.0.1:3306/jd_erp_db
-CORS_ALLOWED_ORIGINS=...,https://jdsd.netlify.app   # + localhost dev ports
-CSRF_TRUSTED_ORIGINS=https://dkul.jediiians.com,https://jdsd.netlify.app,...
-FRONTEND_BASE_URL=https://jdsd.netlify.app
+CORS_ALLOWED_ORIGINS=...,https://erp.dkul.in   # + localhost dev ports
+CSRF_TRUSTED_ORIGINS=https://dkul.jediiians.com,https://erp.dkul.in,...
+FRONTEND_BASE_URL=https://erp.dkul.in
 SMS_PROVIDER=bulksms
 ZEPTOMAIL_SMTP_TOKEN=***        # the ONLY mail credential (see §10a)
 # BulkSMS, DLT templates, XIRCLS, payment gateways, etc.

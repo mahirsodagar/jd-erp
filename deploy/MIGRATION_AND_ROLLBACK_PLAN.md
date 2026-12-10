@@ -2,6 +2,8 @@
 
 For: JD Institute IT. Version 1, 2026-12-07. Companion to `client-vps-setup.sh` and `HANDOVER_OPERATIONS.md`.
 
+> **Scope change 2026-12-09:** only source B (legacy PHP ERP) is migrated. Source A (the Hostinger ERP) is **not** copied, so every step below that mentions Hostinger, `mysqldump` of source A or its uploads no longer applies. The commands you run are in `LEGACY_MIGRATION_COMMANDS.md`, which replaces sections 2–3 of this document. Sections 4–7 still apply. **The legacy server and database are only read, never changed**: no files, keys, scripts or settings are added there (the `find … > manifest.sha256` and `rsync` push in section 3 are replaced by the read-only FTPS + cPanel backup fetch in `legacy-fetch.sh`, run on the VPS).
+
 ## 1. What moves where
 
 Two data sources end up on the new VPS (200.97.178.229).
@@ -64,7 +66,7 @@ Preferred: `rsync` over SSH from the cPanel account to the new VPS, resumable, r
 
 ```
 rsync -aHv --partial --info=progress2 -e ssh \
-  ~/public_html/dkul_erp/uploads/  root@<new-vps>:/var/www/jd-erp-legacy/uploads/
+  ~/public_html/dkul_erp/admin/uploads/  root@<new-vps>:/var/www/jd-erp-legacy/uploads/
 ```
 
 If outbound SSH is blocked on the cPanel host, fallback: cPanel "Backup → Download a Home Directory Backup" (or `tar` in cPanel Terminal) split into ≤10 GB parts, downloaded to the VPS with `curl -C -` (resumable). Either way, the copy is verified before anything is imported:

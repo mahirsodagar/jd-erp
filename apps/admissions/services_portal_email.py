@@ -26,7 +26,7 @@ def send_portal_credentials_email(
 
     login_url = getattr(
         settings, "STUDENT_PORTAL_LOGIN_URL",
-        "https://jdsd.netlify.app/#/portal/login/",
+        "https://erp.dkul.in/#/portal/login/",
     )
 
     log = queue_notification(

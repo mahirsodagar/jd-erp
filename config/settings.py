@@ -262,7 +262,7 @@ LEAVES_HR_INBOX = env("LEAVES_HR_INBOX", default="leave@jdinstitute.edu.in")
 # Used to build the public application form URL embedded in SMS/email.
 # Should point at the React app's host root (no trailing slash).
 FRONTEND_BASE_URL = env(
-    "FRONTEND_BASE_URL", default="https://jdsd.netlify.app",
+    "FRONTEND_BASE_URL", default="https://erp.dkul.in",
 )
 
 # Where students land when they click a "log in to portal" link in an
@@ -270,7 +270,7 @@ FRONTEND_BASE_URL = env(
 # staff frontend — the student SPA is hosted separately.
 STUDENT_PORTAL_LOGIN_URL = env(
     "STUDENT_PORTAL_LOGIN_URL",
-    default="https://jdsd.netlify.app/#/portal/login/",
+    default="https://erp.dkul.in/#/portal/login/",
 )
 
 # --- Application-fee payment instructions ------------------------------
