@@ -57,3 +57,44 @@ class TaskAttachmentTests(TestCase):
         self.assertEqual(r.status_code, 400, r.content)
         self.assertIn("attachment", r.data)
         self.assertEqual(Task.objects.count(), 0)
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class TaskCompletionAttachmentTests(TestCase):
+    """The assignee can attach a file when marking the task completed."""
+
+    def setUp(self):
+        self.creator = User.objects.create_user("boss", "b@e.com", "x")
+        self.me = User.objects.create_user("fac", "f@e.com", "x")
+        self.task = Task.objects.create(
+            name="Upload notes", end_date="2099-12-01",
+            assignee=self.me, created_by=self.creator,
+        )
+        self.c = APIClient()
+        self.c.force_authenticate(self.me)
+
+    def _complete(self, **extra):
+        return self.c.post(f"/api/tasks/{self.task.id}/complete/",
+                           {"assignee_remarks": "Done", **extra},
+                           format="multipart")
+
+    def test_completion_file_is_stored_and_linked(self):
+        r = self._complete(completion_attachment=SimpleUploadedFile(
+            "proof.pdf", PDF, "application/pdf"))
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.data["status"], Task.Status.COMPLETED)
+        self.assertTrue(r.data["completion_attachment_url"].startswith(
+            "http://testserver/api/media/"))
+        self.assertTrue(r.data["completion_attachment_name"].endswith("proof.pdf"))
+
+    def test_completion_without_file_still_works(self):
+        r = self._complete()
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIsNone(r.data["completion_attachment_url"])
+
+    def test_bad_completion_file_rejected_and_task_stays_open(self):
+        r = self._complete(completion_attachment=SimpleUploadedFile(
+            "x.pdf", b"MZ\x90\x00" + b"\x00" * 64, "application/pdf"))
+        self.assertEqual(r.status_code, 400, r.content)
+        self.task.refresh_from_db()
+        self.assertNotEqual(self.task.status, Task.Status.COMPLETED)

@@ -27,6 +27,11 @@ Import (new VPS, as root):
     sudo -u www-data -H env HOME=/tmp HM_MODE=import HM_FILE=/tmp/hm.json HM_DRY=1 \
         venv/bin/python manage.py shell < hostinger_masters.py   # dry run, rolls back
     (same without HM_DRY=1 for the real load)
+
+Add HM_ONLY=<label>,<label> to import only some lists, leaving users,
+passwords and employees untouched (e.g. after staff changed passwords).
+Also carried: LeadSource, LeaveType, NotificationTemplate,
+SystemEmailTemplate, EmailLayout (version history is not carried).
 """
 
 import json
@@ -39,6 +44,9 @@ from django.db import models, transaction
 MODE = os.environ.get("HM_MODE")
 PATH = os.environ.get("HM_FILE", "/tmp/hm.json")
 DRY = os.environ.get("HM_DRY") == "1"
+# Import only these labels (comma-separated), e.g.
+# HM_ONLY=master.LeadSource,leaves.LeaveType — leaves users/passwords alone.
+ONLY = {s.strip() for s in os.environ.get("HM_ONLY", "").split(",") if s.strip()}
 
 # (model label, natural-key fields) in dependency order.
 SPEC = [
@@ -55,6 +63,11 @@ SPEC = [
     ("roles.Role", ("name",)),           # after User: Role.users M2M
     ("employees.Designation", ("name",)),
     ("employees.Employee", ("emp_code",)),
+    ("master.LeadSource", ("slug",)),
+    ("leaves.LeaveType", ("code",)),
+    ("notifications.NotificationTemplate", ("key",)),
+    ("notifications.SystemEmailTemplate", ("trigger_key", "institute")),
+    ("notifications.EmailLayout", ("institute",)),
 ]
 # Referenced but not copied: looked up (cities created if missing).
 LOOKUP = {"master.State": ("name",), "master.City": ("state", "name")}
@@ -170,6 +183,8 @@ def load():
     stats = {}
     with transaction.atomic():
         for lbl, keyfields in SPEC:
+            if ONLY and lbl not in ONLY:
+                continue
             M = apps.get_model(lbl)
             created = updated = 0
             for row in data.get(lbl, []):
@@ -198,7 +213,8 @@ def load():
             stats[lbl] = (created, updated)
         # reporting managers, now that every employee exists
         Employee = apps.get_model("employees.Employee")
-        for row in data.get("employees.Employee", []):
+        skip_mgrs = ONLY and "employees.Employee" not in ONLY
+        for row in ([] if skip_mgrs else data.get("employees.Employee", [])):
             emp = Employee.objects.get(emp_code=row["_key"][0])
             for fname in SELF_FKS:
                 key = row["fk"].get(fname)

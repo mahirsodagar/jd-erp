@@ -41,6 +41,11 @@ class Task(models.Model):
         help_text="Optional reference file (image, PDF or Office document) "
                   "the creator attaches when assigning.",
     )
+    completion_attachment = models.FileField(
+        upload_to=task_attachment_path, blank=True, null=True,
+        help_text="Optional file the assignee submits when completing "
+                  "the task (image, PDF or Office document).",
+    )
 
     status = models.PositiveSmallIntegerField(
         choices=Status.choices, default=Status.PENDING, db_index=True,

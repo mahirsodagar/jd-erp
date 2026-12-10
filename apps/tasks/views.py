@@ -191,9 +191,12 @@ class TaskCompleteView(APIView):
         task.assignee_remarks = s.validated_data["assignee_remarks"]
         task.status = Task.Status.COMPLETED
         task.completed_at = timezone.now()
-        task.save(update_fields=[
-            "assignee_remarks", "status", "completed_at", "updated_at",
-        ])
+        fields = ["assignee_remarks", "status", "completed_at", "updated_at"]
+        upload = s.validated_data.get("completion_attachment")
+        if upload:
+            task.completion_attachment = upload
+            fields.append("completion_attachment")
+        task.save(update_fields=fields)
         try:
             notify_task_completed(task=task)
         except Exception:

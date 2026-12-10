@@ -16,6 +16,8 @@ ATTACHMENT_MIMES = IMAGE_MIMES | DOCUMENT_MIMES
 class TaskSerializer(serializers.ModelSerializer):
     attachment_url = serializers.SerializerMethodField()
     attachment_name = serializers.SerializerMethodField()
+    completion_attachment_url = serializers.SerializerMethodField()
+    completion_attachment_name = serializers.SerializerMethodField()
     assignee_name = serializers.CharField(
         source="assignee.full_name", read_only=True, default="",
     )
@@ -40,6 +42,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "assignee", "assignee_name", "assignee_username", "assignee_email",
             "assignee_remarks",
             "attachment_url", "attachment_name",
+            "completion_attachment_url", "completion_attachment_name",
             "status", "completed_at",
             "created_by", "created_by_name", "created_by_username",
             "created_at", "updated_at",
@@ -48,6 +51,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "id", "status", "completed_at",
             "assignee_name", "assignee_username", "assignee_email",
             "attachment_url", "attachment_name",
+            "completion_attachment_url", "completion_attachment_name",
             "created_by", "created_by_name", "created_by_username",
             "created_at", "updated_at",
         ]
@@ -62,6 +66,18 @@ class TaskSerializer(serializers.ModelSerializer):
 
     def get_attachment_name(self, obj):
         return os.path.basename(obj.attachment.name) if obj.attachment else ""
+
+    def get_completion_attachment_url(self, obj):
+        if not obj.completion_attachment:
+            return None
+        return signed_media_url(
+            self.context.get("request"), obj.completion_attachment,
+            download_name=self.get_completion_attachment_name(obj),
+        )
+
+    def get_completion_attachment_name(self, obj):
+        f = obj.completion_attachment
+        return os.path.basename(f.name) if f else ""
 
 
 def is_portal_account(user) -> bool:
@@ -140,6 +156,11 @@ class CompleteTaskSerializer(serializers.Serializer):
     to be non-empty before calling this; we re-validate server-side."""
 
     assignee_remarks = serializers.CharField(min_length=1, max_length=4000)
+    # Optional proof of work; same sniffing + 25 MB cap as the creator's file.
+    completion_attachment = SecureFileField(
+        allowed_mimes=ATTACHMENT_MIMES, max_size_mb=25,
+        required=False, allow_null=True,
+    )
 
 
 class LateStatusSerializer(serializers.Serializer):
