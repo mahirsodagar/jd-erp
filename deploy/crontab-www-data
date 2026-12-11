@@ -5,6 +5,6 @@
 #*/5 * * * * cd /var/www/jd-erp && venv/bin/python manage.py fetch_lead_emails >> /var/www/jd-erp/logs/lead_mail.log 2>&1
 # every 10 min: send queued notifications (e-mail / SMS / WhatsApp)
 #*/10 * * * * cd /var/www/jd-erp && venv/bin/python manage.py process_notifications >> /var/www/jd-erp/logs/notifications.log 2>&1
-# daily 03:30 IST: fee installment due reminders
-#30 3 * * * cd /var/www/jd-erp && venv/bin/python manage.py notify_installments_due >> /var/www/jd-erp/logs/installments_due.log 2>&1
+# daily 09:00 IST: fee installment due reminders (old VPS ran 30 3 * * * on a UTC clock = 09:00 IST; this box is IST)
+#0 9 * * * cd /var/www/jd-erp && venv/bin/python manage.py notify_installments_due >> /var/www/jd-erp/logs/installments_due.log 2>&1
 # <<< jd-erp jobs <<<

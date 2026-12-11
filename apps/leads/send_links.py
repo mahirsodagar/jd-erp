@@ -433,11 +433,17 @@ def send_fee_link(*, lead: Lead, institute_key: str, actor=None) -> dict:
         lead=lead, institute_key=institute_key, payment=payment, actor=actor,
     )
 
-    # SMS — verbatim DLT wording from PHP (`sendfeelink.php`).
+    # SMS — verbatim DLT wording from PHP (`sendfeelink.php`). A DLT
+    # {#var#} holds at most 30 characters and the pay URL is ~75, so the
+    # operator drops the SMS (BulkSMS still shows "Delivered"). Shorten it
+    # for the SMS only, like send_application_link does; WhatsApp, email
+    # and the API response keep the full URL.
+    from apps.notifications.shorten import shorten
+    sms_url = shorten(url)
     sms_body = (
         f"Dear student, Greetings of the day! Thank you for choosing "
         f"{short_name} for your Design/Art/Media course. Click the "
-        f"following link {url} to pay your fees and complete the "
+        f"following link {sms_url} to pay your fees and complete the "
         f"admission process. Best Regards JD Admissions Team"
     )
     sms_log = queue_notification(
@@ -448,7 +454,7 @@ def send_fee_link(*, lead: Lead, institute_key: str, actor=None) -> dict:
             # greets "Dear student" (no name), so this has no visible
             # effect today — it keeps the fee-link SMS correct if the
             # template is ever swapped for a name-bearing one.
-            "name": _first_name(lead.name), "url": url,
+            "name": _first_name(lead.name), "url": sms_url,
             "institute": institute_label, "short_name": short_name,
         },
         related=lead,

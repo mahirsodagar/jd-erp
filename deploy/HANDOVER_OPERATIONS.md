@@ -105,7 +105,7 @@ Uploads are plain files. Copy them back into `/var/www/jd-erp/media/` preserving
 
 ## 4. Scheduled jobs (disabled until cutover)
 
-`sudo crontab -u www-data -l` shows three commented jobs: leads mailbox poller (every 5 min), notification sender (every 10 min), fee reminders (03:30 daily). Enable by removing the leading `#` with `sudo crontab -u www-data -e`. Logs go to `/var/www/jd-erp/logs/`.
+`sudo crontab -u www-data -l` shows three commented jobs: leads mailbox poller (every 5 min), notification sender (every 10 min), fee reminders (09:00 IST daily). Enable by removing the leading `#` with `sudo crontab -u www-data -e`. Logs go to `/var/www/jd-erp/logs/`.
 
 ## 5. Outbound channels (disabled until cutover)
 
