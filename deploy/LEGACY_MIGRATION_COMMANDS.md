@@ -1,6 +1,6 @@
 # JD ERP – Legacy data migration: steps for the call
 
-For: JD Institute IT (the person with root on the new VPS and the cPanel login of the legacy ERP). Version 3, 2026-12-09.
+For: JD Institute IT (the person with root on the new VPS and the cPanel login of the legacy ERP). Version 4, 2026-12-14.
 You run the steps on a screen-share with Mahir, as in the setup session. Script: `legacy-fetch.sh` (Mahir places it on the VPS in `/home/mahir/deploy/`).
 
 ## 1. The rule: the legacy system is only read, never changed
@@ -47,7 +47,6 @@ Log in to the legacy cPanel as `jediiians007` (Jupiter theme; menu names may dif
    *cPanel → Databases → phpMyAdmin*. A new tab opens; `jediiians007_dkul_erp` is listed in the left panel. Close the tab.
 4. **The cPanel password** for `jediiians007` is at hand.
 5. **Root console on the VPS**, the same way you logged in for the setup session.
-6. **Your decision on section 5** (a copy of the database for Mahir's mapping work): yes or no.
 
 ## 4. Session 1 – on the VPS, as root
 
@@ -99,13 +98,18 @@ Nothing to do. Next time, run `tmux attach -t legacy` to see the result. If the 
 - One line `LEGACY_DATABASE_URL=...` is added to `/var/www/jd-erp/.env`.
 - The ERP database `jd_erp_db` and the running ERP are not touched.
 
-## 5. Copy of the database for mapping work – your decision
+## 5. Table structure for the mapping work (no data)
 
-To write the import mapping Mahir needs the database backup (about 30 MB; no files, photos or documents) on his development machine. It contains student and staff personal data. If you agree, run on the VPS:
+You decided on 2026-12-10 that no copy of the database leaves the VPS. To write the import mapping, Mahir therefore needs the **table structure only**: table names, column names and column types, with no rows and no personal data.
+
+Run this in the second tmux window, any time after step 3 of the copy has finished (it takes a few seconds):
 ```
-install -o mahir -g mahir -m 600 /var/www/jd-erp-legacy/export/legacy_dkul_erp.sql.gz /home/mahir/
+mysqldump --no-data --skip-triggers --skip-comments dkul_legacy > /root/legacy_schema.sql
+grep -c '^CREATE TABLE' /root/legacy_schema.sql   # about 110
+grep -c '^INSERT' /root/legacy_schema.sql         # must be 0
+install -o mahir -g mahir -m 600 /root/legacy_schema.sql /home/mahir/legacy_schema.sql
 ```
-It is deleted from the development machine after cutover. If you do not agree, Mahir works from the table structure only. In that case we also need you on screen-share for each test run, and the import tool takes longer to build.
+It only reads the copy on the VPS; the legacy server is not contacted. Because the data itself stays on the VPS, we need you on a screen-share for each test run of the import.
 
 ## 6. Fallback for the database (only if step 1 fails, e.g. two-factor login)
 

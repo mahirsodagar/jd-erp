@@ -24,6 +24,13 @@ def visible_enrollments_filter(qs, user):
     return qs.filter(enrollment__campus__in=user.campuses.all())
 
 
+def can_touch_enrollment(user, enrollment) -> bool:
+    """Campus scope for one Enrollment. `visible_enrollments_filter` is
+    for rows that hang off an enrollment, not for Enrollment itself."""
+    return (can_view_all(user)
+            or user.campuses.filter(pk=enrollment.campus_id).exists())
+
+
 class FeeAccessPolicy(BasePermission):
     """Authentication + minimum receipt-read perm to use any fee endpoint."""
 

@@ -314,6 +314,12 @@ class Enrollment(models.Model):
     academic_year = models.ForeignKey(
         "master.AcademicYear", on_delete=models.PROTECT, related_name="enrollments",
     )
+    fee_template = models.ForeignKey(
+        "master.FeeTemplate", null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="enrollments",
+        help_text="The template picked at enrolment. Several can be active "
+                  "for one year/campus/program; blank means the first match.",
+    )
 
     status = models.PositiveSmallIntegerField(
         choices=Status.choices, default=Status.PENDING,

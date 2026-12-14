@@ -15,7 +15,8 @@ from apps.admissions.models import Enrollment
 
 from .models import Concession, FeeReceipt, Installment, OtherFee
 from .permissions import (
-    FeeAccessPolicy, can_view_all, has_perm, visible_enrollments_filter,
+    FeeAccessPolicy, can_touch_enrollment, can_view_all, has_perm,
+    visible_enrollments_filter,
 )
 from .serializers import (
     CancelReceiptSerializer,
@@ -36,7 +37,9 @@ from .services.fee_link import (
 )
 from .services.pdf import render_receipt_pdf
 from .services.receipt_email import send_receipt_email
-from .services.registration import ensure_registration_installment
+from .services.registration import (
+    ensure_registration_installment, registration_installment_for_year,
+)
 from .services.receipt_no import generate_receipt_no
 from apps.common.filenames import content_disposition
 
@@ -62,9 +65,7 @@ class InstallmentListCreateView(APIView):
         s.is_valid(raise_exception=True)
         # Same campus scope as the list / receipt create.
         enrollment = s.validated_data["enrollment"]
-        if not visible_enrollments_filter(
-            Enrollment.objects.filter(pk=enrollment.pk), request.user,
-        ).exists():
+        if not can_touch_enrollment(request.user, enrollment):
             raise Http404
         s.save(created_by=request.user)
         return Response(s.data, status=http.HTTP_201_CREATED)
@@ -110,9 +111,7 @@ class InstallmentBulkCreateView(APIView):
                 {"enrollment": "Not found."}, status=http.HTTP_400_BAD_REQUEST,
             )
         # Visibility — make sure the user can touch this enrollment.
-        if not visible_enrollments_filter(
-            Enrollment.objects.filter(pk=enrollment.id), request.user,
-        ).exists():
+        if not can_touch_enrollment(request.user, enrollment):
             return Response({"detail": "Permission denied."}, status=http.HTTP_403_FORBIDDEN)
 
         # The serializer's one-per-year check reads the database, which
@@ -126,6 +125,29 @@ class InstallmentBulkCreateView(APIView):
                 {"items": "Only one registration installment per schedule."},
                 status=http.HTTP_400_BAD_REQUEST,
             )
+
+        # The registration row may be there before the plan is: enrolling a
+        # student who paid that fee with the application form lays it down
+        # with its receipt. Keep that row, skip the caller's copy, and
+        # number the new rows around it. Clashes with COURSE rows are
+        # still refused, so a double submit can't duplicate the schedule.
+        registration = registration_installment_for_year(
+            enrollment.student_id, enrollment.academic_year_id,
+        )
+        if registration is not None:
+            items = [
+                raw for raw in items
+                if raw.get("kind") != Installment.Kind.REGISTRATION
+            ]
+            taken = registration.sequence
+            if (registration.enrollment_id == enrollment.id
+                    and any(raw.get("sequence") == taken for raw in items)):
+                items = [
+                    {**raw, "sequence": raw["sequence"] + 1}
+                    if isinstance(raw.get("sequence"), int)
+                    and raw["sequence"] >= taken else raw
+                    for raw in items
+                ]
 
         # Validate each row through the existing serializer (gets us
         # type checks + decimal conversion + sequence-uniqueness errors

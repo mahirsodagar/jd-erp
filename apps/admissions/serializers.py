@@ -356,6 +356,7 @@ class EnrollmentSerializer(serializers.ModelSerializer):
             "campus", "campus_name",
             "batch", "batch_name",
             "academic_year", "academic_year_code",
+            "fee_template",
             "status", "elective_subjects",
             "entry_date", "entry_user",
             "created_on", "updated_on",
@@ -378,6 +379,18 @@ class EnrollmentSerializer(serializers.ModelSerializer):
         if self.instance is not None:
             for name in self._LOCKED_ON_UPDATE:
                 self.fields[name].read_only = True
+
+    def validate(self, attrs):
+        tmpl = attrs.get("fee_template")
+        if tmpl is not None:
+            for name in ("academic_year", "campus", "program"):
+                obj = attrs.get(name) or getattr(self.instance, name, None)
+                if obj is not None and getattr(tmpl, f"{name}_id") != obj.pk:
+                    raise serializers.ValidationError({
+                        "fee_template": "This fee template is for a different "
+                                        "academic year, campus or program.",
+                    })
+        return attrs
 
 
 class PromotionResultSerializer(serializers.Serializer):

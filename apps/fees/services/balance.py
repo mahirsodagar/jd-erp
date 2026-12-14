@@ -18,16 +18,22 @@ def _decimal(v) -> Decimal:
 
 def active_fee_template(enrollment):
     """The active FeeTemplate for (academic_year, campus, program), or
-    None. Resolved at read time — see docs/technical/06-fees.md §6.3 for
+    None. The one picked at enrolment wins while it still fits; otherwise
+    the first match. Resolved at read time — see docs/technical/06-fees.md §6.3 for
     why editing a live template shifts history."""
     from apps.master.models import FeeTemplate
 
-    return FeeTemplate.objects.filter(
+    matches = FeeTemplate.objects.filter(
         academic_year=enrollment.academic_year,
         campus=enrollment.campus,
         program=enrollment.program,
         is_active=True,
-    ).first()
+    )
+    if enrollment.fee_template_id:
+        chosen = matches.filter(pk=enrollment.fee_template_id).first()
+        if chosen is not None:
+            return chosen
+    return matches.order_by("id").first()
 
 
 def concession_ceiling(total_fee: Decimal, registration_fee: Decimal) -> Decimal:
