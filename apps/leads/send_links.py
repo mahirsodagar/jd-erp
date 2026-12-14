@@ -171,7 +171,7 @@ def send_application_link(*, lead: Lead, institute_key: str, actor=None) -> dict
             "payment, then mark it paid on the lead.",
         )
 
-    from apps.notifications.shorten import shorten
+    from apps.payments.short_links import sms_application_url
 
     payment = _payment_details(institute_key)
     institute_label = payment["payee_name"]
@@ -179,7 +179,10 @@ def send_application_link(*, lead: Lead, institute_key: str, actor=None) -> dict
     token = _ensure_token(lead)
     base = getattr(settings, "FRONTEND_BASE_URL", "https://erp.dkul.in").rstrip("/")
     long_url = f"{base}/#/apply/{token}"
-    short_url = shorten(long_url)
+    # SMS: bare domain, the form operators let through. Everywhere else
+    # the same link with https:// so it is always tappable.
+    sms_url = sms_application_url(lead)
+    short_url = f"https://{sms_url}"
 
     first_name = _first_name(lead.name)
     email_subject = f"JD Student Application Link : {lead.name}"
@@ -187,7 +190,7 @@ def send_application_link(*, lead: Lead, institute_key: str, actor=None) -> dict
     sms_log = queue_notification(
         template_key="lead.application_link.sms",
         recipient=lead.phone,
-        context={"name": first_name, "url": short_url},
+        context={"name": first_name, "url": sms_url},
         related=lead,
     )
     # WhatsApp leg — same recipient/link as the SMS. Routed through XIRCLS
@@ -442,13 +445,17 @@ def send_fee_link(*, lead: Lead, institute_key: str, actor=None) -> dict:
         lead=lead, institute_key=institute_key, payment=payment, actor=actor,
     )
 
-    # SMS — verbatim DLT wording from PHP (`sendfeelink.php`). A DLT
-    # {#var#} holds at most 30 characters and the pay URL is ~75, so the
-    # operator drops the SMS (BulkSMS still shows "Delivered"). Shorten it
-    # for the SMS only, like send_application_link does; WhatsApp, email
-    # and the API response keep the full URL.
-    from apps.notifications.shorten import shorten
-    sms_url = shorten(url)
+    # SMS — verbatim DLT wording from PHP (`sendfeelink.php`). The link is
+    # our own short one without https://, the form operators let through
+    # (see payments.short_links). WhatsApp, email and the API response
+    # keep the full URL.
+    from apps.payments.short_links import sms_manual_url, sms_pay_url
+    sms_url = (
+        sms_pay_url(payment_request) if payment_request
+        else sms_manual_url(
+            institute_key, amount=_application_fee_for_lead(lead, payment),
+        )
+    )
     sms_body = (
         f"Dear student, Greetings of the day! Thank you for choosing "
         f"{short_name} for your Design/Art/Media course. Click the "

@@ -95,7 +95,7 @@ def send_msg91_sms(
 
     payload = {
         "template_id": template_id,
-        "short_url": "0",     # we already shorten URLs ourselves via tinyurl
+        "short_url": "0",     # we send our own short links (payments.short_links)
         "realTimeResponse": "1",
         "recipients": [
             {

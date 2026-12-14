@@ -310,8 +310,8 @@ Configuration it depends on:
   details from `INSTITUTE_PAYMENT_DETAILS`, see `apps/payments/manual.py`).
   Missing → `ValueError`. The old Qfix short links are gone.
 - `settings.FRONTEND_BASE_URL` — used to build `{base}/#/apply/{token}`, which
-  is then run through TinyURL (`apps/notifications/shorten.py`) so the SMS fits
-  the DLT template. If TinyURL fails, the long URL is used.
+  is what the email carries. SMS and WhatsApp use our own short link
+  `<api host>/a/<code>` (`apps/payments/short_links.py`).
 - `lead.program.degree_type` is passed into the email context as `degree_type`
   and decides the sender domain ([chapter 11](11-notifications.md) §11.5).
 

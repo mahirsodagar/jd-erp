@@ -69,6 +69,11 @@ class PaymentRequest(models.Model):
         default=uuid.uuid4, unique=True, editable=False, db_index=True,
         help_text="Embedded in the public pay URL. Never reused.",
     )
+    #: Set the first time the link goes out by SMS — see payments.short_links.
+    short_code = models.CharField(
+        max_length=12, unique=True, null=True, blank=True, editable=False,
+        help_text="Code in the short pay link sent by SMS (/p/<code>).",
+    )
 
     purpose = models.CharField(
         max_length=20, choices=Purpose.choices,

@@ -275,7 +275,7 @@ sends from the VPS:
 test-jd-sms 9XXXXXXXXX                       # default template, real queue path
 test-jd-sms 9XXXXXXXXX --raw                 # hit gateway directly
 test-jd-sms 9XXXXXXXXX --template lead.application_link.sms \
-            --var name=Ayush --var url=https://tinyurl.com/xxxx
+            --var name=Ayush --var url=dkul.jediiians.com/a/xxxxxxxx
 test-jd-sms --show                           # recent SMS dispatch-log rows
 ```
 
@@ -283,9 +283,10 @@ Notes:
 - `SENT` = the gateway **accepted/billed** it; final delivery is in the
   DLR (BulkSMS panel). Indian **DLT** silently drops messages whose body
   or **URL** doesn't match the approved template.
-- URLs in SMS must use a DLT-whitelisted domain. The app shortens links
-  via **TinyURL** (`tinyurl.com/...`) to match the approved templates —
-  always send a `tinyurl.com` link, never a raw URL.
+- URLs in SMS must use a DLT-whitelisted domain. The app sends its own
+  short links with no `https://`: `<api host>/p/<code>` (fee) and
+  `<api host>/a/<code>` (application form), host taken from
+  `SMARTGATEWAY_PUBLIC_BASE_URL`. See `apps/payments/short_links.py`.
 - Some "installment paid" SMS templates may be unregistered; seed them:
   `python manage.py seed_notification_templates`.
 

@@ -24,7 +24,8 @@ import logging
 
 from django.conf import settings
 from django.http import Http404, HttpResponse
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views import View
 from rest_framework import status as http
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -76,6 +77,66 @@ class ManualPayPageView(View):
         except LookupError:
             raise Http404("Unknown institute")
         return HttpResponse(html)
+
+
+class ShortManualPayView(View):
+    """`GET /p/<institute>/<amount>` — SMS form of the manual-payment link."""
+
+    def get(self, request, institute, amount):
+        from .manual import manual_pay_url
+
+        try:
+            return redirect(manual_pay_url(
+                institute, amount=amount, purpose="Application fee",
+            ))
+        except ValueError:
+            raise Http404("Unknown institute")
+
+
+class ShortPayLinkView(View):
+    """`GET /p/<code>` — what the fee SMS points at (payments.short_links).
+
+    Shows what is being paid and a Pay button instead of redirecting:
+    links whitelisted on DLT should open a page of our own. Never names
+    the payer, since the code is all the authentication there is.
+    """
+
+    def get(self, request, code):
+        payment_request = PaymentRequest.objects.filter(short_code=code).first()
+        if payment_request is None:
+            return _result_redirect("notfound")
+        pay_url = reverse("public-pay", args=[payment_request.token])
+        if not payment_request.is_open:
+            # Paid / cancelled: the pay link already explains those.
+            return redirect(pay_url)
+        response = render(request, "payments/short_pay.html", {
+            "title": (payment_request.description
+                      or payment_request.get_purpose_display()),
+            "amount": payment_request.amount,
+            "pay_url": pay_url,
+        })
+        response["Cache-Control"] = "no-store"
+        response["X-Robots-Tag"] = "noindex"
+        return response
+
+
+class ShortApplicationLinkView(View):
+    """`GET /a/<code>` — short form of a lead's application link. Expiry
+    and locking stay with the form itself (admissions.public_views)."""
+
+    def get(self, request, code):
+        from apps.leads.models import Lead
+
+        token = (
+            Lead.objects.filter(application_short_code=code)
+            .values_list("application_token", flat=True).first()
+        )
+        if token is None:
+            raise Http404("Unknown application link")
+        base = settings.FRONTEND_BASE_URL.rstrip("/")
+        response = redirect(f"{base}/#/apply/{token}")
+        response["Cache-Control"] = "no-store"
+        return response
 
 
 def _form_params(request) -> dict:

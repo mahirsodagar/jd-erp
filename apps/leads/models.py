@@ -54,6 +54,11 @@ class Lead(models.Model):
         null=True, blank=True, unique=True, db_index=True,
         help_text="UUID embedded in the public application link.",
     )
+    #: Set the first time the form link is sent — see payments.short_links.
+    application_short_code = models.CharField(
+        max_length=12, unique=True, null=True, blank=True, editable=False,
+        help_text="Code in the short application link (/a/<code>).",
+    )
     application_token_sent_at = models.DateTimeField(null=True, blank=True)
 
     # Counsellor-controlled kill switch. While True, the public POST is

@@ -226,9 +226,9 @@ the operator delivered it. Final delivery is in the DLR.
 Every SMS body must be pre-registered with the DLT operators under principal
 entity `JDEDUC`. `settings.BULK_SMS_TEMPLATE_IDS` maps our template keys to
 those registered ids. **You cannot change SMS wording without re-registering
-the template.** URLs are shortened via TinyURL
-(`apps/notifications/shorten.py`) so the message matches the approved
-`tinyurl.com/{var}` format; if TinyURL fails the long URL is used.
+the template.** Links are our own short ones with no
+`https://` — `<api host>/p/<code>` and `<api host>/a/<code>`, see
+`apps/payments/short_links.py`. Register both on the DLT portal.
 
 ## 11.7 WhatsApp — XIRCLS (`whatsapp.py`)
 

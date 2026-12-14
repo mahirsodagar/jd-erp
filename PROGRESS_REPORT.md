@@ -203,7 +203,6 @@ The system relies on a few external services for specific jobs. These are all st
 | **Gmail SMTP (Workspace)** | Fallback email channel when MSG91 has a template that isn't registered yet | ✓ Connected |
 | **BulkSMSGateway** | Legacy SMS option (kept available — used in the old PHP system) | ✓ Connected (currently disabled) |
 | **PythonAnywhere** | Hosting provider — runs the application 24×7 | ✓ Deployed at mahirsodagar.pythonanywhere.com |
-| **TinyURL** | Auto-shortens long application & fee links so they fit in SMS messages | ✓ Connected |
 | **TRAI DLT Registry** | India's regulatory SMS registry. All our SMS templates use DLT-approved Principal Entity templates (`JDEDUC`) | ✓ Registered |
 | **Cloudflare** | Sits in front of MSG91. We've configured our requests to pass its bot-detection so messages reliably go through | ✓ Handled |
 

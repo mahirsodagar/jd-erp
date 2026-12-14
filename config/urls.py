@@ -12,8 +12,8 @@ from apps.leads.exam_views import (
 )
 from apps.payments.views import (
     ManualPayPageView, PayRedirectView, PayReturnView, PublicPaymentReceiptView,
-    RazorpayWebhookView,
-    SmartGatewayWebhookView,
+    RazorpayWebhookView, ShortApplicationLinkView, ShortManualPayView,
+    ShortPayLinkView, SmartGatewayWebhookView,
 )
 
 urlpatterns = [
@@ -34,6 +34,13 @@ urlpatterns = [
     path("api/public/exam/<uuid:token>/attachments/<int:pk>/",
          PublicExamAttachmentDeleteView.as_view(),
          name="public-exam-attachment-delete"),
+    # Short links sent by SMS. `/a/` and `/p/` get registered on DLT: don't rename.
+    path("a/<str:code>", ShortApplicationLinkView.as_view(), name="short-apply"),
+    path("a/<str:code>/", ShortApplicationLinkView.as_view()),
+    path("p/<str:code>", ShortPayLinkView.as_view(), name="short-pay"),
+    path("p/<str:code>/", ShortPayLinkView.as_view()),
+    path("p/<str:institute>/<str:amount>", ShortManualPayView.as_view(),
+         name="short-pay-manual"),
     # Public, no-auth manual-payment page (UPI QR + bank details) — what
     # the fee SMS/email points at when the fee has no online route.
     path("api/public/pay/manual/<str:institute>/",
