@@ -416,6 +416,12 @@ def _fee_link_url(*, lead: Lead, institute_key: str, payment: dict, actor=None):
     return pay_url_for(payment_request), payment_request
 
 
+# Institute name in the fee-link SMS, same as the legacy `sendfeelink.php`.
+# A DLT {#var#} holds at most 30 characters, so the full payee name
+# ("JD Institute of Fashion Technology", 34) gets the SMS dropped.
+_FEE_LINK_SHORT_NAMES = {"JDIFT": "JD Institute", "JDSD": "JD School"}
+
+
 def send_fee_link(*, lead: Lead, institute_key: str, actor=None) -> dict:
     """Send the fee-payment link to the lead by both SMS and email.
 
@@ -427,7 +433,10 @@ def send_fee_link(*, lead: Lead, institute_key: str, actor=None) -> dict:
     """
     payment = _payment_details(institute_key)
     institute_label = payment["payee_name"]
-    short_name = payment.get("short_name", institute_label)
+    short_name = (
+        payment.get("short_name")
+        or _FEE_LINK_SHORT_NAMES.get(institute_key, institute_label)
+    )
 
     url, payment_request = _fee_link_url(
         lead=lead, institute_key=institute_key, payment=payment, actor=actor,
