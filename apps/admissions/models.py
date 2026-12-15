@@ -320,6 +320,12 @@ class Enrollment(models.Model):
         help_text="The template picked at enrolment. Several can be active "
                   "for one year/campus/program; blank means the first match.",
     )
+    fee_from_schedule = models.BooleanField(
+        default=False, editable=False,
+        help_text="Enrolment brought over from the old ERP: what is due is "
+                  "the sum of its own installments. No fee template is ever "
+                  "applied, or each old semester would be charged in full.",
+    )
 
     status = models.PositiveSmallIntegerField(
         choices=Status.choices, default=Status.PENDING,

@@ -78,6 +78,7 @@ INSTALLED_APPS = [
     "apps.tasks",
     "apps.payments",
     "apps.communications",
+    "apps.legacy",
 ]
 
 

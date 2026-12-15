@@ -137,3 +137,17 @@ Program list: `legacy_program_match.csv`.
 - The script works from the `legacy id -> new id` table, so a row goes only if it really was imported. Archived **and rejected** rows stay.
 - `users`, `emp_master` and `student_master` are trimmed to id and name (no passwords), because the archive downloads take names from them. Small lists (batches, subjects, slots, classrooms, leave types, roles) stay.
 - At cutover, set `LEGACY_CUTOVER_DATE=YYYY-MM-DD` in `.env`. Pending leaves dated before it are archived, later ones imported.
+
+## 10. How stage 1 is built (`apps/legacy`, 2026-12-15)
+
+| Topic | Rule |
+|---|---|
+| Amount due | Imported enrolments are charged the sum of **their own installments** (`Enrollment.fee_from_schedule`). A fee plan is never applied to them: about 6,000 old enrolments have no plan and would otherwise be charged a full current fee. `legacy_reconcile` writes a CSV of every enrolment where the plan and the installments differ, or where there are no installments |
+| Fee plans | Imported **inactive**, for reference. Plans for new admissions must be active and include the registration fee |
+| Student logins | Only students who are active and have an active enrolment, with their current password. Login name = institute e-mail. An e-mail shared by several students stays with the current / most recent one; the others are listed |
+| Parent logins | Old: the student's e-mail plus a second password. New: the father's or mother's own e-mail with the same password, if that e-mail is not used elsewhere. Others are listed. Siblings cannot share one login |
+| Dropout, Inactive | Last live or promoted enrolment → Dropped, with the old remark. Alumni stay alumni |
+| Application receipts | Paid "Application fee" under the first enrolment. Never enrolled → rejects |
+| Staff not in the new list | Created Inactive, with a login that cannot be used. Anyone still active in the old ERP is listed |
+| Missing values | No date of birth → 01-01-2000, no gender → Other, no installment date → entry date. All listed |
+| Times | Old times are Indian time and are converted to UTC |

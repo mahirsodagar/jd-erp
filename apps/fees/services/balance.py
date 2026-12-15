@@ -21,6 +21,9 @@ def active_fee_template(enrollment):
     None. The one picked at enrolment wins while it still fits; otherwise
     the first match. Resolved at read time — see docs/technical/06-fees.md §6.3 for
     why editing a live template shifts history."""
+    if enrollment.fee_from_schedule:        # old-ERP enrolment
+        return None
+
     from apps.master.models import FeeTemplate
 
     matches = FeeTemplate.objects.filter(

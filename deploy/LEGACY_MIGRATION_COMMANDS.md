@@ -1,6 +1,6 @@
 # JD ERP – Legacy data migration: steps for the call
 
-For: JD Institute IT (the person with root on the new VPS and the cPanel login of the legacy ERP). Version 5, 2026-12-15.
+For: JD Institute IT (the person with root on the new VPS and the cPanel login of the legacy ERP). Version 6, 2026-12-15.
 You run the steps on a screen-share with Mahir, as in the setup session. Script: `legacy-fetch.sh` (Mahir places it on the VPS in `/home/mahir/deploy/`).
 
 ## 1. The rule: the legacy system is only read, never changed
@@ -152,7 +152,7 @@ systemctl start jd-erp.service
 ```
 The expected counts are 8 campuses, 60 programs, 53 program years, 21 departments, 38 designations and 131 employees. A few "created city" lines are normal: those are towns that staff addresses use but the seeded list does not include.
 
-## 7. Session 2 – rehearsal import (draft; the final version is sent with the import tool)
+## 7. Session 2 – rehearsal import
 
 Everything happens on the VPS. Every rehearsal starts from an empty ERP database: the test data there today is removed and **never** kept.
 ```
@@ -175,11 +175,17 @@ tar xzf $H/hm-media.tgz -C media && chown -R www-data:www-data media
 sudo -u www-data -H env HOME=/tmp HM_MODE=import HM_FILE=/tmp/hm.json venv/bin/python manage.py shell < $H/hostinger_masters.py
 rm /tmp/hm.json
 $A migrate_permissions                           # add-only: new permission keys
-$A legacy_import all --dry-run                   # counts only, writes a rejects CSV
-$A legacy_import all                             # real import, module by module
-$A legacy_reconcile                              # every line 0 or signed off
+R=/var/www/jd-erp-legacy/reports                 # lists with student names: stay on the VPS
+install -d -o www-data -g www-data -m 750 $R
+$A legacy_import all --dry-run --report-dir $R   # trial: does everything, then undoes it
+$A legacy_import all --report-dir $R             # real import: all or nothing, then the files
+$A legacy_reconcile --report-dir $R              # must end with "everything imported agrees"
 systemctl start jd-erp.service
 ```
+Look at the trial's counts and its CSV before starting the real import. If the real import stops with an error, nothing of it is saved; send Mahir the last lines. If only the file copy stops, repeat it with `$A legacy_import files --report-dir $R`.
+
+Stage 1 (now): campuses, programs, batches, subjects, staff, students, logins, fees, photos and student documents. Timetable, attendance, marks, assignments, courseware, leads, leaves and reports follow in the next stages.
+
 Your module owners then check their data in https://erp.dkul.in. Rehearsals repeat until two run clean with no manual fixes.
 
 ## 8. Session 3 – cutover

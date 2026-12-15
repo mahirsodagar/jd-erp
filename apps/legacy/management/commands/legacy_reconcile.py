@@ -1,0 +1,122 @@
+"""Old against new, after legacy_import. Every old row must be imported
+or listed as rejected, and the money must agree to the rupee."""
+
+import csv
+from collections import defaultdict
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+
+from django.conf import settings
+from django.core.management.base import BaseCommand
+
+from apps.admissions.models import Enrollment
+from apps.fees.models import Concession, FeeReceipt, Installment
+from apps.legacy.importer.base import Context, money, num, rows
+
+TABLES = (("emp_master", "pk_id"), ("users", "user_id"), ("batch_master", "batch_id"),
+          ("subject_master", "subject_id"), ("fee_master", "fee_id"), ("student_master", "pk_id"),
+          ("extradata", "pkid"), ("student_remarks", "pkid"),
+          ("student_enrollmentdata", "enrollment_id"), ("student_installment", "installment_id"),
+          ("student_concession", "pk_id"), ("feecollection", "pkid"),
+          ("feecollection_penalty", "pkid"), ("appln_feecollection", "pkid"))
+
+
+class Command(BaseCommand):
+    help = "Compare the imported data with the old database. Read-only."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--report-dir", default=str(Path(settings.BASE_DIR) / "import_reports"))
+
+    def handle(self, *args, report_dir, **opts):
+        self.ctx, self.bad = Context(), 0
+        say = self.stdout.write
+        say(f"{'Table':26}{'Old':>9}{'Imported':>10}{'Not imp.':>10}")
+        for table, pk in TABLES:
+            old = {r["id"] for r in rows(f"SELECT {pk} AS id FROM {table}")}
+            done = old & set(self.ctx.map(table))
+            say(f"{table:26}{len(old):>9}{len(done):>10}{len(old - done):>10}")
+
+        say(f"\n{'Money (Rs)':40}{'Old, all':>16}{'Old, imported':>16}{'New':>16}{'Diff':>8}")
+        self.money("Installments", "student_installment", "installment_id", "installment_amount",
+                   Installment.objects, lambda r: "")
+        self.money("Concessions", "student_concession", "pk_id", "concession_amount",
+                   Concession.objects, lambda r: "")
+        for label, table in (("Fee receipts", "feecollection"),
+                             ("Application receipts", "appln_feecollection")):
+            self.money(label, table, "pkid", "receipt_amount", FeeReceipt.objects,
+                       lambda r: " cancelled" if num(r["receipt_status"]) == 2 else " active",
+                       "receipt_status", lambda o: " cancelled" if o["status"] == "CANCELLED"
+                       else " active", "status")
+
+        path = self.plans(Path(report_dir))
+        say(f"\nFee plan against installments, per enrolment: {path}")
+        say("RESULT: " + ("everything imported agrees" if not self.bad
+                          else f"{self.bad} line(s) DIFFER"))
+        if self.bad:
+            raise SystemExit(1)
+
+    def money(self, label, table, pk, column, manager, kind, extra=None, new_kind=None,
+              new_extra=None):
+        known = self.ctx.map(table)
+        everything, imported, new = (defaultdict(Decimal) for _ in range(3))
+        for r in rows(f"SELECT {pk} AS id, {column} AS amount"
+                      + (f", {extra}" if extra else "") + f" FROM {table}"):
+            everything[kind(r)] += money(r["amount"])
+            if r["id"] in known:
+                imported[kind(r)] += money(r["amount"])
+        ids = set(known.values())
+        for o in manager.values("id", "amount", *([new_extra] if new_extra else [])).iterator():
+            if o["id"] in ids:
+                new[new_kind(o) if new_kind else ""] += o["amount"]
+        for k in sorted(set(everything) | set(new)):
+            diff = new[k] - imported[k]
+            self.bad += bool(diff)
+            self.stdout.write(f"{label + k:40}{everything[k]:>16,.0f}{imported[k]:>16,.0f}"
+                              f"{new[k]:>16,.0f}{diff:>8,.0f}")
+
+    def plans(self, folder):
+        """The new ERP charges the sum of the installments. Lists every
+        enrolment where the old fee plan says something else."""
+        plan = {r["fee_id"]: money(r["course_fee"])
+                for r in rows("SELECT fee_id, course_fee FROM fee_master")}
+        due, paid = defaultdict(Decimal), defaultdict(Decimal)
+        for e, a in Installment.objects.values_list("enrollment_id", "amount"):
+            due[e] += a
+        for e, a in FeeReceipt.objects.filter(status="ACTIVE", other_fee=None) \
+                .values_list("enrollment_id", "amount"):
+            paid[e] += a
+        waiver = defaultdict(Decimal)
+        for e, a in Concession.objects.values_list("enrollment_id", "amount"):
+            waiver[e] += a
+        known = self.ctx.map("student_enrollmentdata")
+        info = {e.pk: e for e in Enrollment.objects.select_related("student")}
+        folder.mkdir(parents=True, exist_ok=True, mode=0o750)
+        path = folder / f"fee_check_{datetime.now():%Y%m%d_%H%M%S}.csv"
+        counts = defaultdict(int)
+        with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+            w = csv.writer(fh)
+            w.writerow(["Finding", "Legacy enrolment", "Application no", "Student", "Status",
+                        "Fee plan", "Additional fee", "Concession (any status)", "Installments",
+                        "Paid"])
+            for r in rows("SELECT enrollment_id, fee_id, addfee FROM student_enrollmentdata"):
+                pk = known.get(r["enrollment_id"])
+                if pk is None:
+                    continue
+                fee, extra = plan.get(num(r["fee_id"]), Decimal(0)), money(r["addfee"])
+                finding = ("No installments but a fee plan" if fee and not due[pk] else
+                           "Paid more than the installments" if paid[pk] > due[pk] else
+                           "" if not fee or due[pk] in (fee, fee + extra) else
+                           "Installments = plan less concession"
+                           if waiver[pk] and due[pk] in (fee - waiver[pk], fee + extra - waiver[pk])
+                           else "Installments differ from the plan")
+                if finding:
+                    counts[finding] += 1
+                    e = info[pk]
+                    w.writerow([finding, r["enrollment_id"], e.student.application_form_id,
+                                e.student.student_name, e.get_status_display(), fee, extra,
+                                waiver[pk], due[pk], paid[pk]])
+        path.chmod(0o640)
+        for k, n in sorted(counts.items()):
+            self.stdout.write(f"  {k:45}{n:>7}")
+        return path
