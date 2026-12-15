@@ -11,7 +11,7 @@ from apps.accounts.models import User
 from apps.admissions.models import (
     Enrollment, Student, StudentDocument, StudentRemark, StudentStatusChange,
 )
-from apps.master.models import Institute, Program
+from apps.master.models import Batch, Institute, Program
 
 from .base import (
     Unique, blood, day, email, increasing, line, moment, num, phone, rows, text,
@@ -77,6 +77,13 @@ def students(ctx):
 
         p, c, y = pick(prog, "program_id"), pick(campus, "campus_id"), pick(year, "acad_year")
         name = line(r["student_name"], 160)
+        made = moment(r["created_on"])
+        if not y and made:                  # academic years start in June
+            yy = made.year % 100 - (made.month < 6)
+            y = year.get(yy)
+            if y:
+                ctx.warn("student_master", pk, f"No academic year; set to {yy}-{yy + 1} "
+                         "from the entry date", name)
         missing = [label for label, v in (
             ("program", p), ("campus", c), ("year", y), ("name", name)) if not v]
         if missing:
@@ -121,7 +128,7 @@ def students(ctx):
             mother_occupation=line(r["m_occup"], 120), created_by_id=ctx.user(r["created_by"]))
         if not o.student_mobile:
             ctx.warn("student_master", pk, "No usable mobile number", text(r["s_mobile"]))
-        previous = o._stamp = moment(r["created_on"]) or previous
+        previous = o._stamp = made or previous
         pairs.append((pk, o))
     ctx.create("student_master", pairs, stamps="created_on")
 
@@ -134,6 +141,7 @@ def percent(raw):
 
 def documents(ctx):
     student = ctx.map("student_master")
+    exists = {r["pk_id"] for r in rows("SELECT pk_id FROM student_master")}
     names = {r["header_id"]: line(r["header_name"]) for r in rows("SELECT * FROM header_master")}
     for table in DOC_TABLES:
         known, pairs = ctx.map(table), []
@@ -142,7 +150,8 @@ def documents(ctx):
                 continue
             s, h = student.get(num(r["student_id"])), num(r["header_id"])
             if not s:
-                ctx.reject(table, r["pkid"], "Student not imported", f"student {r['student_id']}")
+                ctx.reject(table, r["pkid"], "Student not imported" if num(r["student_id"]) in exists
+                           else "Student was deleted in the old ERP", f"student {r['student_id']}")
                 continue
             raw = line(r["percent_obtained"])
             reg = line(r["regno_yearpassing"], 80)
@@ -183,6 +192,7 @@ def run_enrollments(ctx):
         "student_master", "academic_years", "campus_master", "program_master",
         "course_master", "batch_master", "subject_master", "fee_master"))
     status = {1: S.ACTIVE, 2: S.PROMOTED, 5: S.ALUMNI}
+    batch_program = dict(Batch.objects.values_list("id", "program_id"))
     pairs, last, mine = [], {}, {}
     for r in rows(f"SELECT * FROM {table} ORDER BY enrollment_id"):
         eid = r["enrollment_id"]
@@ -191,6 +201,9 @@ def run_enrollments(ctx):
         s, p, c, b, y = (student.get(num(r["student_id"])), prog.get(num(r["program_id"])),
                          campus.get(num(r["campus_id"])), batch.get(num(r["batch_id"])),
                          year.get(num(r["acad_year"])))
+        if not p and b:
+            p = batch_program[b]
+            ctx.warn(table, eid, "No program; taken from the batch", f"student {r['student_id']}")
         sem, st = num(r["sem_id"]), status.get(num(r["enrollment_status"]))
         missing = [label for label, v in (
             ("student", s), ("program", p), ("campus", c), ("batch", b), ("year", y),

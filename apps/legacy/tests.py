@@ -122,6 +122,8 @@ class ImportCase(TestCase):
         student(6, "Sara", active_status=1, f_mail="dad@x.in")
         student(7, "Tara", f_mail="dad@x.in", application_form_id="", created_on="")
 
+        student(8, "Uma", acad_year="", created_on="2025-05-31 09:00:00")        # 24-25
+
         def enrol(pk, s, status, *, program=65, batch=1, campus=1, year=25, sem=1, **kw):
             put("student_enrollmentdata", enrollment_id=pk, student_id=s, acad_year=year,
                 program_id=program, course_id=1, sem_id=sem, campus_id=campus, batch_id=batch,
@@ -134,7 +136,7 @@ class ImportCase(TestCase):
         enrol(4, 3, 5, program=20, batch=2, campus=4, year=24)
         enrol(5, 5, 5, program=60, batch=3, year=24)
         enrol(6, 6, 2)
-        enrol(7, 7, 1)
+        enrol(7, 7, 1, program=0)                                    # known from the batch
         enrol(8, 99, 1)                                              # no such student
         enrol(9, 7, 0)                                               # unknown status
         put("logs", pkid=1, type=3, remarks="Moved abroad", op_pkid="2", created_by=10,
@@ -268,6 +270,9 @@ class ImportTests(ImportCase):
         self.assertEqual((nina.created_on, self.student(7).created_on), (pia.created_on,) * 2)
         self.assertEqual(self.student(5).program.name, "Deleted program 60 (old ERP)")
         self.assertEqual(self.student(7).application_form_id, "LEGACY-7")
+        self.assertEqual(self.student(8).academic_year.code, "24-25")
+        self.assertEqual(self.enrolment(7).program, self.program)
+        self.assertIn("extradata,3,Student was deleted in the old ERP", self.report())
         # the higher old id is the current enrolment, whatever its date says
         self.assertEqual(nina.enrollments.order_by("-created_on").first(), self.enrolment(2))
         elective = self.new(Subject, "subject_master", 2)
