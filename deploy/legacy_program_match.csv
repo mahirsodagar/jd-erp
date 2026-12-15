@@ -1,0 +1,123 @@
+legacy_id,legacy_program,legacy_duration,legacy_campus_ids,batches,enrolments,enrolments_in_batches_2025_onwards,proposed_action,new_code,new_program,new_university,new_duration_months
+38,MSc in Fashion Design and Management - BESTIU,2 Years,1,12,703,182,CONFIRM,M_SC_IN_FASHION_DESIGN_A_62C,M.sc in Fashion design and Management,BESTIU,24
+39,MSc in Interior Design - BESTIU,2 Years,1,9,455,119,CONFIRM,M_SC_IN_INTERIOR_DESIGN_87B,M.sc in Interior Design,BESTIU,24
+65,BSc. in Fashion and Apparel Design - BCU SEP,3 Years,1,5,425,139,CONFIRM,B_SC_IN_FASHION_AND_APPA_280,B.sc in Fashion and Apparel Design,MSBCU,36
+66,BSc. in Interior Design and Decoration - BCU SEP,3 Years,1,4,290,130,CONFIRM,B_SC_IN_INTERIOR_DESIGN__E74,B.sc in Interior Design and Decoration,MSBCU,36
+46,MBA in Fashion Business and Event Management - BESTIU,2 Years,1,5,283,71,CONFIRM,MBA_IN_FASHION_BUSINESS__46E,MBA in Fashion Business and Event Management,BESTIU,24
+49,Post Graduate Diploma in Fashion Design and Management - MSC FDM BESTIU,2 Years,"3,4,5",8,283,99,CONFIRM,PG_DIPLOMA_IN_FASHION_DE_597,PG Diploma in Fashion design and Management,,24
+45,MA in Fashion Communication - BESTIU,2 Years,1,5,109,45,CONFIRM,MA_IN_FASHION_COMMUNICAT_82D,MA in Fashion communication,BESTIU,24
+47,BSc. in Jewellery Design -  BESTIU,3 Years,1,4,92,27,CONFIRM,B_SC_IN_JEWELLERY_DESIGN_EB7,B.sc in Jewellery Design,BESTIU,36
+44,MA in User experience and Interaction Design (UI/UX) - BESTIU,2 Years,"1,2,3,5",3,51,5,CONFIRM,MA_IN_UI_UX_D63,MA in UI/UX,BESTIU,24
+51,Post Graduate Diploma in Interior Design and Management - MSC ID BESTIU,2 Years,"3,4",4,40,25,CONFIRM,PG_DIPLOMA_IN_INTERIOR_D_6DA,PG Diploma in Interior Design,,24
+55,Diploma in Fashion Business and Event Management,2 Years,1,2,4,4,CREATE active,,,,
+74,Post Graduate diploma in Fashion communication - MAFC BESTIU,2 Years,4,1,2,0,CONFIRM,PG_DIPLOMA_IN_FASHION_CO_F06,PG Diploma in Fashion communication,,24
+4,Diploma in Fashion Design  1 year,1 Year,"1,2,3,4,5",79,906,387,MATCH,DIPLOMA_IN_FASHION_DESIG_5B4,Diploma in Fashion Design,,12
+7,Diploma in Interior Design 1 year,1 Year,"1,2,3,4,5",57,565,251,MATCH,DIPLOMA_IN_INTERIOR_DESI_7D9,Diploma in Interior Design,,12
+1,Advanced Diploma in Fashion Design,3 Years,"1,2,3,5",11,242,3,MATCH,ADFD,Advanced Diploma in Fashion Design,,36
+78,B. Des in Fashion Design,4 Years,"1,2",5,237,237,MATCH,BDESFD,B.des in Fashion Design,BESTIU,48
+2,Advanced Diploma in Interior Design,3 Years,"1,2,3,4,5",7,114,0,MATCH,ADVANCED_DIPLOMA_IN_INTE_818,Advanced Diploma in Interior Design,,36
+80,B. des in Interior Design,4 Years,"1,2",5,79,79,MATCH,BDESID,B.des in Interior Design,BESTIU,48
+6,Diploma in Fine Jewellery Design,1 Year,"1,4",6,75,29,MATCH,DIPLOMA_IN_FINE_JEWELLER_43E,Diploma in Fine Jewellery Design,,12
+29,Certificate Program in Fashion Styling,3 months,"1,2,4",14,63,30,MATCH,CERTIFICATE_PROGRAM_IN_F_A04,Certificate Program in Fashion Styling,,3
+3,Diploma in Fashion Business Management,1 Year,"1,4",6,51,18,MATCH,DIPLOMA_IN_FASHION_BUSIN_B1F,Diploma in Fashion Business Management,,12
+79,M.des in Fashion Design,2 Years,1,3,45,45,MATCH,M_DES_IN_FASHION_DESIGN_FFE,M.des in Fashion design,BESTIU,24
+5,Certificate Program in Fashion Photography,6 weeks,"1,2,4",10,43,27,MATCH,CERTIFICATE_PROGRAM_IN_F_3AC,Certificate Program in Fashion Photography,,2
+84,B.des in Visual Communication,4 Years,1,2,41,41,MATCH,B_DES_IN_VISUAL_COMMUNIC_276,B.des in Visual Communication,BESTIU,48
+76,Diploma in Graphic Design 1 Year,1 Year,1,3,20,20,MATCH,DIPLOMA_IN_GRAPHIC_DESIG_46E,Diploma in Graphic Design,,12
+12,Diploma in Fashion Technolgy,1 Year,"1,4",4,19,0,MATCH,DIPLOMA_IN_FASHION_TECHN_EF9,Diploma in Fashion Technology,,12
+81,M.des in Interior Design,1 Year,1,2,4,4,MATCH,M_DES_IN_INTERIOR_DESIGN_7D4,M.des in Interior Design,BESTIU,24
+9,Certificate Program in CAD Jewelry Design,6 Months,1,2,3,1,MATCH,CERTIFICATE_PROGRAM_IN_C_259,Certificate Program in CAD Jewellery Design,,6
+83,M.des in Visual Communication,2 Years,1,1,3,3,MATCH,M_DES_IN_VISUAL_COMMUNIC_622,M.des in Visual Communication,BESTIU,24
+88,Certificate Program in Interior Decoration and Styling,6 Months,"1,4",1,1,1,MATCH,CERTIFCATE_PROGRAM_IN_IN_2E6,Certifcate Program in Interior Decorationa and Styling,,6
+92,Certificate Program in Interior Styling,3 Months,1,1,1,1,MATCH,CERTIFICATE_PROGRAM_IN_I_70E,Certificate Program in Interior Styling,,3
+105,Diploma in Set Design,1 Year,1,1,1,1,MATCH,DIPLOMA_IN_SET_DESIGN_DE7,Diploma in Set design,,12
+15,Diploma in Graphic Design,1 Year,4,0,0,0,MATCH,DIPLOMA_IN_GRAPHIC_DESIG_46E,Diploma in Graphic Design,,12
+86,Certificate Program in Lingerie Design,6 Months,1,1,0,0,MATCH,CERTIFICATE_PROGRAM_IN_L_0D0,Certificate Program in Lingerie Design,,6
+108,Diploma in Fashion Design (Weekend),1 Year,1,1,0,0,MATCH,DIPLOMA_IN_FASHION_DE_24D_WE,Diploma in Fashion Design (Weekend),,12
+110,Diploma in Animation & Multimedia,1 Year,1,1,0,0,MATCH,DIPLOMA_IN_ANIMATION_MUL_914,Diploma in Animation & Multimedia,,12
+116,Certificate program in Set Design,6 Months,1,1,0,0,MATCH,CERTIFICATE_PROGRAM_IN_S_126,Certificate program in Set Design,,6
+20,Advance diploma in Fashion Design & Garment Management,3 Years,"3,4,5",13,966,164,CREATE active,,,,
+43,BSc. in Interior Design Goa University - NEP,3 Years,2,5,467,181,CREATE active,,,,
+42,BSc. in Fashion and Apparel Design Goa University NEP,3 Years,2,5,343,136,CREATE active,,,,
+40,Advance Diploma in Interior Design - BESTIU,3 Years,"1,3,4,5",8,202,44,CREATE active,,,,
+100,Diploma in Design FASHION - 4 years,4 Years,"3,4,5",4,117,117,CREATE active,,,,
+75,Advance Diploma in Interiors Design - SEP (BCU),3 Years,1,3,33,25,CREATE active,,,,
+101,Diploma in Design INTERIORS - 4 years,4 Years,"3,4,5",3,25,25,CREATE active,,,,
+102,Advance Diploma in Fashion Design - SEP (BCU),3 Years,1,3,24,24,CREATE active,,,,
+53,Diploma in Fashion Design And Management 2 year,2 Years,1,4,20,8,CREATE active,,,,
+13,Diploma in Interior Design 2 year,2 Years,1,4,19,11,CREATE active,,,,
+54,Diploma in Fashion Communication,2 Years,1,3,19,11,CREATE active,,,,
+103,PG Diploma in Design - Fashion 2 years (MDES FASHION),2 Years,"3,4,5",2,14,14,CREATE active,,,,
+14,Diploma in Event Management,1 Year,"1,4",3,10,1,CREATE active,,,,
+57,Certificate Program in Make up and Hairstyle Artistry,4 Months,1,3,5,1,CREATE active,,,,
+99,Advance Diploma in Fashion Design -  GOA NEP,3 Years,2,3,4,4,CREATE active,,,,
+85,Certificate course in Design,15 days,1,2,2,2,CREATE active,,,,
+123,Advance Diploma in Interior Design - GOA NEP,3 years,2,2,2,2,CREATE active,,,,
+130,Customised program in set design,3 months,1,1,2,2,CREATE active,,,,
+56,Diploma in UI/ UX,2 Years,1,1,1,1,CREATE active,,,,
+30,BSc. in Fashion and Apparel Design  - BCU NEP,3 Years,1,14,1402,0,CREATE inactive,,,,
+31,BSc. in Interior Design and Decoration  -  BCU NEP,3 Years,1,6,552,0,CREATE inactive,,,,
+25,MSc. in Fashion Design and Management - Singhania university,2 Years,"1,4",5,147,0,CREATE inactive,,,,
+26,MSc. in Interior Design - Singhania university,2 Years,"1,4",4,144,0,CREATE inactive,,,,
+18,BVA in Graphic Design  - BCU,4 Years,1,3,139,0,CREATE inactive,,,,
+16,BSc. in Fashion and Apparel Design  - BCU,3 Years,1,4,94,0,CREATE inactive,,,,
+27,BSc Honours in Interior Design - Goa University,3 Years,2,2,78,0,CREATE inactive,,,,
+41,Advance Diploma in Fashion Design - BESTIU,3 Years,1,2,77,0,CREATE inactive,,,,
+28,BSc Honours in Fashion and Apparel Design - Goa University,3 Years,2,2,74,0,CREATE inactive,,,,
+59,Diploma in Fashion design - BESTIU,3 Years,1,1,65,0,CREATE inactive,,,,
+17,BSc. in Interior Design and Decoration  - BCU,3 Years,1,2,42,0,CREATE inactive,,,,
+71,BVA in Graphic Design SEP,4 Years,1,1,40,0,CREATE inactive,,,,
+22,Advance Diploma in Interior Design - Singhania University,3 Years,4,2,38,0,CREATE inactive,,,,
+23,MA in Fashion Communication - Singhania university,2 Years,"1,4",2,35,0,CREATE inactive,,,,
+34,Post Graduate Diploma in Fashion Design and Management - MSC FDM Singhaniya,2 Years,"3,4,5",2,33,0,CREATE inactive,,,,
+24,MBA in Fashion Business and Event Management - Singhania university,2 Years,1,2,30,0,CREATE inactive,,,,
+35,BSc in Jewellery Design - Singhania University,3 Years,1,1,19,0,CREATE inactive,,,,
+72,Diploma in Graphic Design 4 years,4 Years,1,1,5,0,CREATE inactive,,,,
+50,Post Graduate Diploma in Interior Design and Management - MSC ID Singhaniya,2 Years,4,1,2,0,CREATE inactive,,,,
+11,Diploma in Visual Merchandising,6 Months,"1,4",1,1,0,CREATE inactive,,,,
+62,MA in Fashion Communication - Weekend,2 Years,1,1,1,0,CREATE inactive,,,,
+37,BVA - Foundation Year,1 Year,1,2,0,0,CREATE inactive,,,,
+77,Certificate Program in Visual Merchandising 3 months,3 Months,1,1,0,0,CREATE inactive,,,,
+8,Diploma in International Fashion Styling,40 Days,1,0,0,0,NOT USED,,,,
+10,Diploma in Makeup and Hairstyle Artistry,6 weeks,1,0,0,0,NOT USED,,,,
+19,BVA in Product Design  - BCU,4 Years,1,0,0,0,NOT USED,,,,
+21,BBA - Event Management,3 Years,4,0,0,0,NOT USED,,,,
+32,MSc in Fashion and Textile Design,2 Years,1,0,0,0,NOT USED,,,,
+36,Online Fashion Styling,2 Months,1,0,0,0,NOT USED,,,,
+61,MBA in Fashion Business and Event Management - Weekend,2 Years,1,0,0,0,NOT USED,,,,
+63,Diploma in Fashion Photography - Weekend,3 Months,1,0,0,0,NOT USED,,,,
+64,Diploma in Fashion Design 2 Year,2 Years,1,0,0,0,NOT USED,,,,
+68,Diploma in Fashion Communication Weekend,2 Years,1,0,0,0,NOT USED,,,,
+69,Diploma in Fashion Business and Event Management - Weekend,2 Years,1,0,0,0,NOT USED,,,,
+82,B.des in Jewelry Design,4 Years,1,0,0,0,NOT USED,,,,
+87,Certificate Program in Fashion Cad,6 Months,1,0,0,0,NOT USED,,,,
+89,Certificate Program in Modular Interior Design,3 Months,1,0,0,0,NOT USED,,,,
+90,Certificate Program in Interior Decoration,3 Months,1,0,0,0,NOT USED,,,,
+91,Certificate Program in Furniture Design,3 Months,1,0,0,0,NOT USED,,,,
+93,Certificate Program in Vaastu Science,3 Months,1,0,0,0,NOT USED,,,,
+94,Certificate Program in Branding and Visual Design,3 Months,1,0,0,0,NOT USED,,,,
+95,Certificate Program in Filmmaking and Editing,3 Months,1,0,0,0,NOT USED,,,,
+96,Certificate Program in Motion Graphics,1 Month,1,0,0,0,NOT USED,,,,
+97,Certificate Program in International Fashion styling,40 Days,"1,4",0,0,0,NOT USED,,,,
+98,Certificate Program in International Interior styling,40 Days,"1,4",0,0,0,NOT USED,,,,
+104,PG Diploma in Design - Interiors 2 years (MDES INTERIORS),2 Years,"3,4,5",0,0,0,NOT USED,,,,
+106,Diploma in Architectural Design & Visualization,1 Year,1,0,0,0,NOT USED,,,,
+107,Diploma in Furniture & Interior Product Design,1 Year,1,0,0,0,NOT USED,,,,
+109,Diploma in Interior Design (Weekend),1 Year,1,0,0,0,NOT USED,,,,
+111,Diploma in VFX,1 Year,1,0,0,0,NOT USED,,,,
+112,Diploma in Web design & development,1 Year,1,0,0,0,NOT USED,,,,
+113,Social Media and influencer marketing,3 months,1,0,0,0,NOT USED,,,,
+114,Certificate program  in Landscape Design (weekend),6 Months,1,0,0,0,NOT USED,,,,
+115,Certificate program  in Landscape Design (Regular),6 Months,1,0,0,0,NOT USED,,,,
+117,Advanced Diploma in Jewellery Design,3 months,1,0,0,0,NOT USED,,,,
+118,PG Diploma in Fashion Business Management,2 Years,1,0,0,0,NOT USED,,,,
+119,PG Diploma in Interior Design,2 Years,1,0,0,0,NOT USED,,,,
+120,PG Diploma in Fashion Communication,2 Years,1,0,0,0,NOT USED,,,,
+121,PG Diploma in Visual Communication,2 Years,1,0,0,0,NOT USED,,,,
+122,PG Diploma in UI/UX,2 Years,1,0,0,0,NOT USED,,,,
+124,M.des in Interior Ecodesign and Bio Architecture,2 Years,1,0,0,0,NOT USED,,,,
+125,Bachelor in Animation and Multimedia,3 years,1,0,0,0,NOT USED,,,,
+126,Bachelor in Immersive Design,3 years,1,0,0,0,NOT USED,,,,
+127,Advanced Diploma in Jewellery Design 3Y,3 years,1,0,0,0,NOT USED,,,,
+128,PG Diploma in Fashion Design and Management,2 Years,1,0,0,0,NOT USED,,,,
+129,Customised program in Visual Merchandising,12 days,1,0,0,0,NOT USED,,,,

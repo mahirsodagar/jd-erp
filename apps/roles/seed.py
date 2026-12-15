@@ -54,6 +54,8 @@ CATALOGUE = [
     ("accounts", "accounts.user.assign_roles", "Assign roles to a user"),
     ("accounts", "accounts.user.assign_campuses", "Assign campuses to a user"),
     ("accounts", "accounts.user.reset_password", "Reset another user's password"),
+    # Admin > Legacy Archive (2026-12-15): personal data of the whole old ERP.
+    ("accounts", "accounts.legacy_archive", "Download archived data of the old ERP"),
 
     ("roles", "roles.role.view", "See roles and the permission catalogue"),
     ("roles", "roles.role.add", "Create a role"),

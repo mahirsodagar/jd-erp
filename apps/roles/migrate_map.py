@@ -392,4 +392,6 @@ INTENTIONALLY_NOT_BACKFILLED: dict[str, str] = {
     "leads.mail.rules": "new page; no pre-split equivalent",
     # Follow-up Report (2026-11-30) is a new page; grant per role.
     "leads.followup.report": "new page; no pre-split equivalent",
+    # Legacy Archive (2026-12-15) is a new page; Admin only unless granted.
+    "accounts.legacy_archive": "new page; no pre-split equivalent",
 }

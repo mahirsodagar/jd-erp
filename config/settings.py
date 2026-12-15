@@ -1,7 +1,7 @@
 """Django settings for the jd-erp project (single-tenant)."""
 
 import sys
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import environ
@@ -119,6 +119,15 @@ WSGI_APPLICATION = "config.wsgi.application"
 # --- Database -----------------------------------------------------------
 
 DATABASES = {"default": env.db("DATABASE_URL", default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}")}
+
+# Copy of the old PHP ERP (dkul_legacy), read by Admin > Legacy Archive and
+# the import tool. Only on servers that hold the copy; SELECT-only there.
+if env("LEGACY_DATABASE_URL", default=""):
+    DATABASES["legacy"] = env.db("LEGACY_DATABASE_URL")
+# First day of the new ERP (YYYY-MM-DD), set at cutover: undecided leaves
+# dated before it are archived, later ones are imported.
+_cutover = env("LEGACY_CUTOVER_DATE", default="")
+LEGACY_CUTOVER_DATE = date.fromisoformat(_cutover) if _cutover else None
 
 
 # --- Cache (DRF throttles live here) --------------------------------------

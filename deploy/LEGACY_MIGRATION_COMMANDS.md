@@ -1,6 +1,6 @@
 # JD ERP – Legacy data migration: steps for the call
 
-For: JD Institute IT (the person with root on the new VPS and the cPanel login of the legacy ERP). Version 4, 2026-12-14.
+For: JD Institute IT (the person with root on the new VPS and the cPanel login of the legacy ERP). Version 5, 2026-12-15.
 You run the steps on a screen-share with Mahir, as in the setup session. Script: `legacy-fetch.sh` (Mahir places it on the VPS in `/home/mahir/deploy/`).
 
 ## 1. The rule: the legacy system is only read, never changed
@@ -193,7 +193,7 @@ Your module owners then check their data in https://erp.dkul.in. Rehearsals repe
 | T0+2.5 h | both | Live settings in `.env` (mail, SMS, WhatsApp, payment gateways). Remove `SECURE_COOKIES=False` and the IP entry. Turn on the crontab jobs. Re-register the payment and website-lead webhooks. `systemctl restart jd-erp.service` | same |
 | T0+3 h | both | Smoke checks (MIGRATION_AND_ROLLBACK_PLAN.md §6) | same |
 | T0+4 h | you | Go / no-go. Staff switch to https://erp.dkul.in | Up to 7 days: staff go back to the legacy ERP. Anything entered in the new ERP is lost |
-| T+14 d | you | Sign-off. On the VPS only: keep or delete `/var/www/jd-erp-legacy` and `dkul_legacy`, as you decide | – |
+| T+14 d | you | Sign-off. `dkul_legacy` is **never deleted**: imported data is removed from it, archived data stays (Admin → Legacy Archive). From then on do not run `legacy-fetch.sh` again, it would reload the full copy. On the VPS only: keep or delete `/var/www/jd-erp-legacy`, as you decide | – |
 
 The legacy server is not changed by this migration, before, during or after. What happens to it after sign-off is your decision alone.
 
