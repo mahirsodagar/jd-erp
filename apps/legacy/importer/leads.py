@@ -84,13 +84,13 @@ STREAMS = tuple((s, re.compile(p)) for s, p in (
     ("social", r"social media|influencer"), ("merchandising", r"merchandis"),
     ("branding", r"branding"), ("web", r"\bweb\b"), ("architecture", r"architect"),
     ("immersive", r"immersive"), ("business event", r"business.*event|event.*business"),
-    ("business", r"business"), ("event", r"event"), ("visual", r"visual comm"),
-    ("communication", r"communication"), ("graphic", r"graphic"), ("technology", r"technol"),
+    ("fashion", r"fashion design.*business"), ("business", r"business"), ("event", r"event"),
+    ("visual", r"visual comm"), ("graphic", r"graphic"), ("communication", r"communication"), ("technology", r"technol"),
     ("modular", r"modular"), ("eco", r"eco ?design"), ("interior", r"interior"),
     ("fashion", r"fashion|apparel|garment|textile")))
 #: "Fashion Designing Courses" means the diploma, and the old short
 #: diplomas are certificate programs here
-LEVEL_TRIES = {"": ("dip", "cert"), "dip": ("dip", "cert"), "cert": ("cert", "dip")}
+LEVEL_TRIES = {"": ("dip", "cert", "bdes"), "dip": ("dip", "cert"), "cert": ("cert", "dip")}
 _DURATION = re.compile(r"\W*\d+(\.\d+)?\s*(years?|yrs?|months?|weeks?|days?)\s*$", re.I)
 
 

@@ -882,6 +882,10 @@ class LeadTests(ImportCase):
                 ("MA in User experience and Interaction Design (UI/UX)", ("ma", "uiux")),
                 ("Diploma in Jewellery Design (CAD) - 6 months", ("dip", "jewel cad")),
                 ("Msc in Fashion and Textile Design", ("msc", "fashion")),
+                ("BVA in Graphics and Communication Design", ("bdes", "graphic")),
+                ("PG Diploma in Fashion Design and Business Management", ("pgd", "fashion")),
+                ("Diploma in Fashion Business Management", ("dip", "business")),
+                ("Visual Communication Course", ("", "visual")),
                 ("Fashion-Designing-Courses", ("", "fashion")), ("Student-Inquiry", ("", ""))):
             self.assertEqual(leads.kind(name), want, name)
 
