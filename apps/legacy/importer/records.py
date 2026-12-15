@@ -186,6 +186,9 @@ def relieving(ctx):
         for m in mails(e.email_primary, e.email_alternate):
             by_mail.setdefault(m, e)
     pairs, levels = [], []
+    ours = set(ctx.map(table).values())
+    waiting = {e for pk, e in A.objects.filter(status__in=("SUBMITTED", "IN_REVIEW", "APPROVED"))
+               .values_list("pk", "employee_id") if pk not in ours}
     for r in rows(f"SELECT * FROM {table} ORDER BY pkid"):
         k, e, done = r["pkid"], staff.get(num(r["emp_pkid"])), num(r["status"])
         made, last = moment(r["created_on"]), day(r["last_working_date"])
@@ -197,6 +200,12 @@ def relieving(ctx):
         if not last:
             ctx.reject(table, k, "No last working date", f"employee {r['emp_pkid']}")
             continue
+        if done < 4:
+            if e in waiting:               # only one may be open per person
+                ctx.reject(table, k, "Another relieving application is open",
+                           f"employee {r['emp_pkid']}")
+                continue
+            waiting.add(e)
         o = A(employee_id=e, reason=text(r["remarks"]), last_working_date_requested=last,
               application_type=A.Type.PART_TIME if num(r["rltype"]) == 2 else A.Type.RELIEVING,
               last_working_date_approved=last if done == 4 else None,

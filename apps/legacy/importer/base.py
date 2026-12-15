@@ -60,7 +60,8 @@ def num(v):
 
 def money(v):
     try:
-        return Decimal(str(v).strip() or "0").quantize(Decimal("0.01"))
+        n = Decimal(str(v).strip() or "0").quantize(Decimal("0.01"))
+        return n if n.is_finite() else Decimal("0.00")      # "NaN", saved by the old pages
     except (InvalidOperation, AttributeError):
         return Decimal("0.00")
 

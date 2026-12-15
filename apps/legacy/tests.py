@@ -928,6 +928,7 @@ class RecordTests(ImportCase):
               leave_fdate_session=2)
         leave(4, 3, past, leave_type=7, leave_fdate_session=4, leave_count="")
         leave(5, 2, past, emp_id="999")
+        leave(6, 2, past, leave_tdate="2025-03-05", leave_count="NaN", leave_fdate_session=2)
         for pk, status, start in ((1, 2, past), (2, 1, past), (3, 1, str(soon))):
             put("student_leaves", pk_id=pk, student_id=1, leave_date=start, status=status,
                 leave_edate="0000-00-00", student_remarks="Fever", batch_mentor="m@x.in",
@@ -967,7 +968,8 @@ class RecordTests(ImportCase):
         self.assertEqual((soon.status, soon.count, soon.decided_on), (1, 2, None))
         self.assertEqual((short.leave_type.code, short.count, short.from_session),
                          ("PERMISSION", Decimal("0.5"), 4))
-        self.assertEqual(LeaveApplication.objects.count(), 3)
+        self.assertEqual(self.of(LeaveApplication, "emp_leaves_apply", 6).count, 3)
+        self.assertEqual(LeaveApplication.objects.count(), 4)
         self.assertEqual(
             list(StudentLeaveApplication.objects.order_by("id").values_list("status", flat=True)),
             ["APPROVED", "SUBMITTED"])
@@ -1025,6 +1027,8 @@ class CleaningTests(TestCase):
         for raw, want in (("9876543210", "+919876543210"), ("09876543210", "+919876543210"),
                           ("919876543210", "+919876543210"), ("12", ""), (None, "")):
             self.assertEqual(base.phone(raw), want, raw)
+        for raw, want in (("NaN", 0), ("Infinity", 0), ("x", 0), (None, 0), ("2.5", Decimal("2.5"))):
+            self.assertEqual(base.money(raw), want, raw)
         self.assertIsNone(base.day("0000-00-00"))
         self.assertEqual(base.moment("2025-07-01 10:00:00").isoformat(), "2025-07-01T10:00:00+05:30")
         self.assertEqual(base.day("2025-07-01 10:00:00"), date(2025, 7, 1))
