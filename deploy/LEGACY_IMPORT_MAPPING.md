@@ -215,7 +215,7 @@ Step `records` (`apps/legacy/importer/records.py`). This is the last import stag
 
 | Old table | Rule |
 |---|---|
-| `emp_leaves_apply` | Approved and rejected → history. Pending → only with a start date from today (or `LEGACY_CUTOVER_DATE`) on; the rest is in the Legacy Archive. Leave types are matched to the ones here. The old ERP did not store who decided, so "approved by" stays empty |
+| `emp_leaves_apply` | Approved and rejected → history. Pending → only with a start date from today (or `LEGACY_CUTOVER_DATE`) on; the rest is in the Legacy Archive. Leave types are matched to the ones here; Visits, Examination duty and Others become "On duty", with the old type at the start of the reason. The old ERP did not store who decided, so "approved by" stays empty |
 | `student_leaves` | Same rule for pending ones |
 | `emp_relieving` | Status = number of levels that approved; 4 = completed. No letter numbers: the old ERP had none. The employee's status is not changed; anyone relieved there and Active here is listed |
 | `task_master` | Same name for the same person twice gets a suffix. Names over 200 characters continue in the description |

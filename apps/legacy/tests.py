@@ -911,8 +911,9 @@ class RecordTests(ImportCase):
     def legacy(cls):
         super().legacy()
         LeaveType.objects.create(code="001", name="casual leave", category="LEAVE")
+        LeaveType.objects.create(code="002", name="On duty", category="ON_DUTY")
         soon, past = date.today() + timedelta(days=20), "2025-03-03"
-        for i, name in ((1, "Casual Leave"), (7, "Permission")):
+        for i, name in ((1, "Casual Leave"), (3, "Visits"), (7, "Permission")):
             put("leave_types", leave_type_id=i, leave_type_name=name)
 
         def leave(pk, status, start, **kw):
@@ -928,6 +929,7 @@ class RecordTests(ImportCase):
               leave_fdate_session=2)
         leave(4, 3, past, leave_type=7, leave_fdate_session=4, leave_count="")
         leave(5, 2, past, emp_id="999")
+        leave(7, 2, past, leave_type=3, emp_leave_remarks="Mill in Salem")
         leave(6, 2, past, leave_tdate="2025-03-05", leave_count="NaN", leave_fdate_session=2)
         for pk, status, start in ((1, 2, past), (2, 1, past), (3, 1, str(soon))):
             put("student_leaves", pk_id=pk, student_id=1, leave_date=start, status=status,
@@ -969,7 +971,9 @@ class RecordTests(ImportCase):
         self.assertEqual((short.leave_type.code, short.count, short.from_session),
                          ("PERMISSION", Decimal("0.5"), 4))
         self.assertEqual(self.of(LeaveApplication, "emp_leaves_apply", 6).count, 3)
-        self.assertEqual(LeaveApplication.objects.count(), 4)
+        visit = self.of(LeaveApplication, "emp_leaves_apply", 7)
+        self.assertEqual((visit.leave_type.code, visit.reason), ("002", "Visits: Mill in Salem"))
+        self.assertEqual(LeaveApplication.objects.count(), 5)
         self.assertEqual(
             list(StudentLeaveApplication.objects.order_by("id").values_list("status", flat=True)),
             ["APPROVED", "SUBMITTED"])
@@ -1013,7 +1017,9 @@ class RecordTests(ImportCase):
 
     def test_hours(self):
         for raw, want in (("2", "2"), ("2.5 hrs", "2.5"), ("1:30", "1.5"), ("45 min", "0.8"),
-                          ("2 hrs 30 mins", "2.5"), ("", "0"), ("NA", None), ("930", None)):
+                          ("2 hrs 30 mins", "2.5"), ("", "0"), ("NA", "0"), ("-", "0"),
+                          (".5", "0.5"), (".5 hrs", "0.5"), ("1/2", "0.5"), ("930", None),
+                          ("10am-5pm", None), ("Holiday", None)):
             self.assertEqual(records.hours(raw), want and Decimal(want), raw)
 
 

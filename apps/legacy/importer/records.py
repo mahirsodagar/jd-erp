@@ -90,10 +90,14 @@ def leave_types(ctx):
         test, code, category = LEAVE_TYPES.get(
             i, (lambda t, n=norm(name): norm(t.name) == n, f"OLD{i}", "LEAVE"))
         obj = next((t for t in have if test(t)), None)
+        if obj is None and category == "ON_DUTY":
+            # HR keeps one "On duty" here; the old type goes to the reason
+            obj = next((t for t in have if norm(t.name) == "onduty"), None)
         if obj is None:
             obj = LeaveType.objects.create(code=codes.take(code, i, 20), name=name,
                                            category=category, half_day_allowed=True)
             ctx.stats["leave type: created"] += 1
+            ctx.log(f"  leave type created: {name}")
         ctx.link("leave_types", [(i, obj)])
     return known
 
@@ -118,9 +122,18 @@ def leave_span(r):
     return end, session, days
 
 
+def on_duty_names(kinds):
+    """old id -> old name, for the types that share "On duty" here"""
+    shared = set(LeaveType.objects.filter(pk__in=kinds.values(), name__iregex=r"^on.?duty$")
+                 .values_list("pk", flat=True))
+    return {r["leave_type_id"]: line(r["leave_type_name"])
+            for r in rows("SELECT leave_type_id, leave_type_name FROM leave_types")
+            if kinds.get(r["leave_type_id"]) in shared}
+
+
 def leaves(ctx):
     table, kinds, staff = "emp_leaves_apply", leave_types(ctx), ctx.map("emp_master")
-    pairs = []
+    duty, pairs = on_duty_names(kinds), []
     for r in rows(f"SELECT * FROM {table} ORDER BY pkid"):
         k, state = r["pkid"], num(r["leave_status"])
         start = day(r["leave_fdate"])
@@ -134,9 +147,10 @@ def leaves(ctx):
                        f"employee {r['emp_id']}")
             continue
         end, session, days = leave_span(r)
+        why = [duty.get(num(r["leave_type"]), ""), text(r["emp_leave_remarks"])]
         o = LeaveApplication(
             employee_id=e, leave_type_id=t, from_date=start, to_date=end, from_session=session,
-            count=days, reason=text(r["emp_leave_remarks"]),
+            count=days, reason=": ".join(w for w in why if w),
             manager_email=(mails(r["manager_mail"]) or [""])[0],
             cc_emails=", ".join(mails(r["other_mail"])), status=state,
             approver_remarks=text(r["approver_leave_remarks"]),
@@ -264,7 +278,7 @@ def tasks(ctx):
 
 
 # --- daily reports ------------------------------------------------------
-_HOURS = re.compile(r"(\d+(?:\.\d+)?)\s*(?:h|hrs?|hours?)?\.?(?:\s*(?:and)?\s*(\d+)\s*"
+_HOURS = re.compile(r"(\d+(?:\.\d+)?|\.\d+)\s*(?:h|hrs?|hours?)?\.?(?:\s*(?:and)?\s*(\d+)\s*"
                     r"(?:m|mins?|minutes?)\.?)?", re.I)
 _MINUTES = re.compile(r"(\d+)\s*(?:m|mins?|minutes?)\.?", re.I)
 
@@ -272,8 +286,9 @@ _MINUTES = re.compile(r"(\d+)\s*(?:m|mins?|minutes?)\.?", re.I)
 def hours(value):
     """Hours typed as free text, None when that is not possible."""
     s = line(value)
-    if not s:
+    if not s or norm(s) in ("", "na", "nil", "none"):       # also "-"
         return Decimal(0)
+    s = re.sub(r"^1/2\b", "0.5", s)
     if m := re.fullmatch(r"(\d+):([0-5]\d)(?::00)?", s):
         n = Decimal(m[1]) + Decimal(m[2]) / 60
     elif m := _MINUTES.fullmatch(s):
