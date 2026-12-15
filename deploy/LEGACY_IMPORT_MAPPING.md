@@ -185,3 +185,26 @@ Program list: `legacy_program_match.csv`.
 Client decisions, 2026-12-15:
 - Work of deleted subjects (48 assignments, 196 topics, 810 submissions) is not imported; it stays in `dkul_legacy`, its files in `/var/www/jd-erp-legacy/uploads`. Do not delete that folder.
 - Imported courseware the student portal cannot show (Word, PowerPoint, Excel, CAD …) can be downloaded under Admin → Legacy Archive.
+
+## 14. Stage 4: leads (2026-12-15)
+
+Step `leads` (`apps/legacy/importer/leads.py`): `leads`, `lead_followup`, `lead_activity`, `lead_source`. All leads are imported; `lead_master` (46 rows) and `copy_leads` are not.
+
+| Topic | Rule |
+|---|---|
+| Status | Active or empty → Active, Inactive → Inactive Lead, Application Sent → Interested, Application Submitted and Enrolled → the same |
+| Campus | The first campus named in the text. Anything else → Bengaluru, where the old lead list shows it too |
+| Course | Same name here or in the old program list, else the website value map, else degree + subject ("Bsc in Jewelry Design" → B.sc in Jewellery Design), preferring programs of that campus. No match → the inactive program "Course not specified (old ERP)" |
+| Original text | Course, campus (if not a plain name), date of birth, qualification, "how did you know" and an unusable e-mail address are added to the remarks |
+| Chosen once | Campus, program and source are set when a lead is first imported and not touched again, so a correction made here stays |
+| Source | Same source here, else created. Unreadable → Other |
+| Repeats | Same phone or same e-mail, as for new leads. An e-mail used with more than 5 phone numbers ("na@gmail.com") is ignored |
+| Assigned to | The same person, also when the staff member has left. `release_misassigned_leads` would unassign those: do not run it without asking the client |
+| Follow-ups | Phone call; old feedback → outcome and disposition. Feedback that says nothing about the student ("Other centre", "Repeated ...") goes to the notes |
+| Activity | Goes to the lead's timeline. "Lead Follow-Up updated" is left out, the follow-up itself is there |
+| Dates | `leads.created_on` is a timestamp, the rest are not. If staff leads differ from their activity by a fixed number of hours, they are corrected and the report says so |
+
+- No message is sent to a lead by the import.
+- `escalate_overdue_hot_leads` is not in the crontab. Keep it so: thousands of old Hot follow-ups are overdue and each would be mailed to the managers.
+- Editing a lead whose course is not offered at its campus asks for another course (existing rule of the edit page).
+- `legacy_reconcile` compares the number of leads per status.

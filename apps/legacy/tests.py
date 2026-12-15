@@ -25,12 +25,13 @@ from apps.employees.models import Department, Designation, Employee, Holiday
 from apps.fees.models import Concession, FeeReceipt, Installment
 from apps.fees.services.balance import enrollment_balance
 from apps.fees.services.receipt_no import generate_receipt_no
+from apps.leads.models import Lead, LeadFollowup, LeadStatusHistory, LeadUtm
 from apps.master.models import (
-    AcademicYear, Batch, Campus, City, FeeTemplate, Institute, Program, State, Subject,
+    AcademicYear, Batch, Campus, City, FeeTemplate, Institute, LeadSource, Program, State, Subject,
     TimeSlot,
 )
 
-from .importer import base
+from .importer import base, leads
 from .models import LegacyMap
 from .tests_schema import TABLES
 
@@ -766,6 +767,134 @@ class CourseworkTests(ImportCase):
                 override_settings(MEDIA_ROOT=str(self.tmp / "media2")), \
                 self.assertRaisesMessage(CommandError, "Not enough disk space"):
             self.run_import(files=str(up))
+
+
+class LeadTests(ImportCase):
+    @classmethod
+    def legacy(cls):
+        super().legacy()
+        LeadSource.objects.create(name="Chatbot", slug="chatbot")
+        Program.objects.create(name="Diploma in Interior Design", code="DID")
+        for i, name in ((2, "Shiksha"), (7, "Chat Bot")):
+            put("lead_source", source_id=i, source=name)
+        for i, name in ((1, " Decide and call"), (15, " Other centre"), (17, " Spam")):
+            put("lead_feedback_master", feedback_id=i, feedback_name=name)
+
+        def lead(pk, **kw):
+            put("leads", **{**dict(
+                pkid=pk, name=f"Lead {pk}", email=f"l{pk}@x.in", phone=f"98000000{pk:02}",
+                campus="BANGALORE", course="Bsc in Fashion and Apparel Design - 3 Years",
+                source="2", lead_status_id="1", created_on="2025-01-01 10:00:00"), **kw})
+
+        lead(1, lead_assign=10, created_by="10", remarks="Call at 5", utm_source="google")
+        lead(2, phone="+91 9800000001", campus="Bangalore,Cochin", course="Unknown Course",
+             source="https://ww", lead_status_id="5")                 # same phone as no. 1
+        lead(3, email="L1@x.in", campus="Kochi", course="Interior Designing Courses",
+             source="7", lead_status_id="4", lead_assign=404)         # same e-mail as no. 1
+        lead(4, email="none", phone="9800000004/9800000005", campus="", lead_status_id="")
+        for i in range(10, 17):                                       # nobody's address
+            lead(i, email="na@na.com")
+
+        def follow(pk, lead_id, feedback, **kw):
+            put("lead_followup", pkid=pk, lead_id=lead_id, lead_feedback=feedback,
+                followup_remarks="ok", created_by=10, created_on="2025-02-01 10:00:00", **kw)
+
+        follow(1, 1, 1, next_followup_date="2027-01-05")
+        follow(2, 1, 15, next_followup_date="0000-00-00")
+        follow(3, 1, 17)
+        follow(4, 999, 1)
+        for i, k, note in ((1, 1, "Lead Assigned to User(10)"), (2, 1, "Lead Follow-Up updated."),
+                           (3, 3, "Lead Status Changed to Inactive"), (4, 3, ""), (5, 1, ""),
+                           (6, 999, "x")):
+            put("lead_activity", pkid=i, lead_id=k, activity_remarks=note, created_by=10,
+                created_on=f"2025-01-0{i} 10:00:00")
+
+    def lead(self, old):
+        return Lead.objects.get(pk=LegacyMap.objects.get(table="leads", legacy_id=old).new_id)
+
+    def test_leads(self):
+        out = self.run_import()
+        one, two, three, four, junk = (self.lead(n) for n in (1, 2, 3, 4, 16))
+        self.assertEqual((one.assign_to, one.status, one.campus, one.program, one.source.name),
+                         (self.staff_login, "active", self.campus_blr, self.program, "Shiksha"))
+        self.assertEqual((one.phone, one.phone_normalized, one.utm.utm_source),
+                         ("+919800000001", "9800000001", "google"))
+        self.assertEqual(one.created_at.isoformat(), "2025-01-01T04:30:00+00:00")
+        self.assertEqual(one.remarks, "Call at 5\nCourse interest: Bsc in Fashion and Apparel "
+                                      "Design - 3 Years")
+        self.assertEqual([(x.is_repeated, x.occurrence_number, x.duplicate_of) for x in
+                          (one, two, three, junk)],
+                         [(False, 1, None), (True, 2, one), (True, 3, one), (False, 1, None)])
+        self.assertEqual((two.status, two.program.code, two.source.name),
+                         ("interested", leads.UNKNOWN_PROGRAM, "Other"))
+        self.assertIn("Campus chosen: Bangalore,Cochin", two.remarks)
+        self.assertEqual((three.status, three.campus.code, three.program.code, three.source.slug,
+                          three.assign_to), ("enrolled", "COK", "DID", "chatbot", None))
+        self.assertEqual((four.email, four.phone, four.alternative_phone, four.status),
+                         ("", "+919800000004", "+919800000005", "active"))
+        self.assertIn("E-mail as entered: none", four.remarks)
+
+        self.assertEqual(
+            list(one.followups.order_by("id").values_list(
+                "outcome_category", "outcome_disposition", "notes", "next_followup_date")),
+            [("HOT", "Decide and call", "ok", date(2027, 1, 5)),
+             ("", "", "Feedback: Other centre\nok", None), ("COLD", "Spam", "ok", None)])
+        self.assertIn("REJECTED,lead_followup,4,Lead was deleted", self.report())
+        self.assertEqual(list(one.status_history.values_list("old_status", "new_status", "note")),
+                         [("", "active", "Lead Assigned to Asha Rao")])
+        self.assertEqual(
+            list(three.status_history.order_by("id").values_list("old_status", "new_status")),
+            [("active", "inactive"), ("inactive", "enrolled")])
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertIn("lead: course not specified or not known", out)
+        out = self.run_import(command="legacy_reconcile")
+        self.assertIn("everything imported agrees", out)
+        self.assertIn("Leads by status", out)
+
+    def test_second_import(self):
+        self.run_import()
+        counts = [m.objects.count() for m in (Lead, LeadUtm, LeadFollowup, LeadStatusHistory)]
+        Lead.objects.filter(pk=self.lead(1).pk).update(program=Program.objects.get(code="DID"),
+                                                       name="Corrected here")
+        with connection.cursor() as c:
+            c.execute("UPDATE leads SET lead_status_id='2' WHERE pkid=1")
+            c.execute("DELETE FROM leads WHERE pkid IN (4, 16)")
+            c.execute("UPDATE leads SET phone='9811111111' WHERE pkid=2")
+        self.assertIn("Changed since the last import: 5\n", self.run_import(remove_deleted=True))
+        one, two, three = (self.lead(n) for n in (1, 2, 3))
+        self.assertEqual((one.status, one.name, one.program.code),
+                         ("inactive", "Corrected here", "DID"))
+        self.assertEqual((two.is_repeated, two.duplicate_of, three.occurrence_number,
+                          three.duplicate_of), (False, None, 2, one))
+        self.assertEqual([m.objects.count() for m in (Lead, LeadUtm, LeadFollowup,
+                                                      LeadStatusHistory)],
+                         [counts[0] - 2, *counts[1:]])
+        self.assertIn("Changed since the last import: 0\n", self.run_import())
+
+    def test_kind_of_course(self):
+        for name, want in (
+                ("BVA/Bdes in Graphic Design - 4 Years", ("bdes", "graphic")),
+                ("B. Des in Fashion Design", ("bdes", "fashion")),
+                ("BSc. in Interior Design and Decoration", ("bsc", "interior")),
+                ("Post Graduate Diploma in Interior Design", ("pgd", "interior")),
+                ("Advance diploma in Fashion Design", ("adv", "fashion")),
+                ("MBA in Fashion Business and Event Management", ("mba", "business event")),
+                ("MA in User experience and Interaction Design (UI/UX)", ("ma", "uiux")),
+                ("Diploma in Jewellery Design (CAD) - 6 months", ("dip", "jewel cad")),
+                ("Msc in Fashion and Textile Design", ("msc", "fashion")),
+                ("Fashion-Designing-Courses", ("", "fashion")), ("Student-Inquiry", ("", ""))):
+            self.assertEqual(leads.kind(name), want, name)
+
+    def test_clock_of_the_old_server(self):
+        with connection.cursor() as c:
+            for i in range(100, 125):
+                put("leads", pkid=i, created_by="10", created_on="2025-01-01 15:30:00")
+                put("lead_activity", pkid=i, lead_id=i, created_on="2025-01-01 10:00:00",
+                    activity_remarks="Lead Assigned to User(10)")
+            c.execute("DELETE FROM lead_activity WHERE pkid < 100")
+        self.run_import()
+        self.assertEqual(self.lead(100).created_at.isoformat(), "2025-01-01T04:30:00+00:00")
+        self.assertEqual(self.lead(2).created_at.isoformat(), "2025-01-01T04:30:00+00:00")
 
 
 class CleaningTests(TestCase):

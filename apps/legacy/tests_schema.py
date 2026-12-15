@@ -167,4 +167,22 @@ TABLES = {
     "student_test_response": (
         "pk_id:i student_id:i qns_id:i response marks created_on"
     ),
+    "leads": (
+        "pkid:i header acad_year name email phone alt_phone campus course course_reveal dob "
+        "qualification how_did_you_know remarks source state city date utm_source utm_medium "
+        "utm_campaign lead_status_id lead_assign:i created_by created_on"
+    ),
+    "lead_source": (
+        "source_id:i source"
+    ),
+    "lead_feedback_master": (
+        "feedback_id:i feedback_name"
+    ),
+    "lead_followup": (
+        "pkid:i lead_id:i followup_date followup_remarks lead_feedback:i next_followup_date "
+        "followup_assign:i created_by:i created_on"
+    ),
+    "lead_activity": (
+        "pkid:i lead_id:i activity_remarks created_by:i created_on"
+    ),
 }

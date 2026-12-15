@@ -23,7 +23,10 @@ TABLES = (("batch_master", "batch_id"), ("subject_master", "subject_id"), ("fee_
           ("assignment_studentmarks", "pk_id"), ("courseware_master", "ctopic_id"),
           ("courseware_attachment", "pk_id"), ("courseware_mapping", "pk_id"),
           ("test_master", "test_id"), ("test_questions", "qns_id"), ("test_mapping", "pk_id"),
-          ("student_test_response", "pk_id"))
+          ("student_test_response", "pk_id"), ("leads", "pkid"), ("leads_utm", "pkid"),
+          ("lead_followup", "pkid"), ("lead_activity", "pkid"))
+#: Our own names for a second record made from one old row.
+READ_FROM = {"leads_utm": "leads"}
 
 
 def run(ctx):
@@ -45,7 +48,7 @@ def gone_here(ctx):
 
 
 def gone_there(ctx, table, pk, remove):
-    old = {r["id"] for r in rows(f"SELECT {pk} AS id FROM {table}")}
+    old = {r["id"] for r in rows(f"SELECT {pk} AS id FROM {READ_FROM.get(table, table)}")}
     maps = {m.legacy_id: m for m in LegacyMap.objects.filter(table=table)
             if m.legacy_id not in old}
     if maps and not old:

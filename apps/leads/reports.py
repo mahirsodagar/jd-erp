@@ -230,18 +230,16 @@ class TimePerStageView(_ReportBase):
 
         # For each lead created in window, compute hours between
         # consecutive status changes by status pair.
-        lead_ids = list(Lead.objects.filter(
-            created_at__gte=start, created_at__lt=end,
-        ).values_list("id", flat=True))
-
         durations: dict[str, list[int]] = {}
-        for lead_id in lead_ids:
-            history = list(LeadStatusHistory.objects.filter(lead_id=lead_id)
-                           .order_by("changed_at"))
-            for i in range(len(history) - 1):
-                stage = history[i].new_status
-                delta = (history[i + 1].changed_at - history[i].changed_at).total_seconds()
-                durations.setdefault(stage, []).append(int(delta))
+        last = None
+        for row in (LeadStatusHistory.objects
+                    .filter(lead__created_at__gte=start, lead__created_at__lt=end)
+                    .order_by("lead_id", "changed_at")
+                    .values_list("lead_id", "new_status", "changed_at").iterator()):
+            if last and last[0] == row[0]:
+                durations.setdefault(last[1], []).append(
+                    int((row[2] - last[2]).total_seconds()))
+            last = row
 
         out = {
             stage: {

@@ -14,7 +14,8 @@ from django.db.models import Count
 from apps.academics.models import AssignmentSubmission, Attendance, MarksEntry
 from apps.admissions.models import Enrollment
 from apps.fees.models import Concession, FeeReceipt, Installment
-from apps.legacy.importer import timetable
+from apps.leads.models import Lead
+from apps.legacy.importer import leads, timetable
 from apps.legacy.importer.base import Context, money, num, rows
 
 TABLES = (("emp_master", "pk_id"), ("users", "user_id"), ("batch_master", "batch_id"),
@@ -27,7 +28,8 @@ TABLES = (("emp_master", "pk_id"), ("users", "user_id"), ("batch_master", "batch
           ("assignment_studentmarks", "pk_id"), ("courseware_master", "ctopic_id"),
           ("courseware_attachment", "pk_id"), ("courseware_mapping", "pk_id"),
           ("test_master", "test_id"), ("test_questions", "qns_id"), ("test_mapping", "pk_id"),
-          ("student_test_response", "pk_id"))
+          ("student_test_response", "pk_id"), ("leads", "pkid"), ("lead_followup", "pkid"),
+          ("lead_activity", "pkid"))
 
 
 class Command(BaseCommand):
@@ -59,6 +61,7 @@ class Command(BaseCommand):
 
         self.attendance()
         self.points()
+        self.leads()
         path = self.plans(Path(report_dir))
         say(f"\nFee plan against installments, per enrolment: {path}")
         say("RESULT: " + ("everything imported agrees" if not self.bad
@@ -114,6 +117,18 @@ class Command(BaseCommand):
             now = sum(v or 0 for pk, v in model.objects.values_list("pk", new) if pk in ids)
             self.bad += was != now
             self.stdout.write(f"{label:40}{was:>16,.0f}{now:>16,.0f}{now - was:>8,.0f}")
+
+    def leads(self):
+        known = self.ctx.map("leads")
+        old = Counter(str(leads.status(r)) for r in rows("SELECT pkid, lead_status_id FROM leads")
+                      if r["pkid"] in known)
+        ids = set(known.values())
+        new = Counter(s for pk, s in Lead.objects.order_by().values_list("pk", "status")
+                      if pk in ids)
+        self.stdout.write(f"\n{'Leads by status':40}{'Old':>16}{'New':>16}{'Diff':>8}")
+        for k in sorted(set(old) | set(new)):
+            self.bad += old[k] != new[k]
+            self.stdout.write(f"{k:40}{old[k]:>16,}{new[k]:>16,}{new[k] - old[k]:>8,}")
 
     def plans(self, folder):
         """The new ERP charges the sum of the installments. Lists every
