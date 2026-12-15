@@ -22,7 +22,7 @@ from apps.common.legacy_archive import MODULES, cell
 from apps.legacy.models import LegacyMap
 
 from .importer import base, files
-from .importer.base import line, num, rows, text
+from .importer.base import email, line, num, phone, rows, text
 
 INDEX = "index.json"
 SECRET = re.compile(r"pass|login_session|token|mailbody", re.I)
@@ -62,6 +62,7 @@ REPLACED = {t: "a fixed list that exists in the new ERP" for t in (
     t: "menus and page rights of the old pages" for t in (
         "menu_master", "page_master", "role_master")} | {
     "urls": "short links made by the old ERP",
+    "ps_header": "names of payroll columns; the old payroll holds no data",
     "qrcode_logs": "technical log",
     "whatsapp_message_templates": "message templates are set up in the new ERP"}
 
@@ -72,7 +73,7 @@ NO_PLACE = {
     "user_campus": "campus access is set per user in the new ERP",
     "student_sem_map": "extra semester of an enrolment; the new ERP has one semester each",
     "concession_docs": "a concession has no file in the new ERP",
-    "copy_leads": "a copy of leads without dates or numbers",
+    "copy_leads": "a copy of the leads; only people missing from `leads` are listed",
     "timetable_slotmapping": "time slots are not tied to a batch in the new ERP",
     "timeslot_mapping": "an early timetable, replaced in the old ERP",
     "ug_extardata": "an early form for education details, replaced in the old ERP",
@@ -298,6 +299,16 @@ LISTS = {
 }
 
 
+def stray_leads():
+    """Rows of copy_leads whose phone and e-mail are not among the leads."""
+    old = rows("SELECT email, phone, alt_phone FROM leads")
+    known = {phone(r[k])[-10:] for r in old for k in ("phone", "alt_phone")} \
+        | {email(r["email"]) for r in old}
+    known.discard("")
+    return [r for r in rows("SELECT * FROM copy_leads")
+            if not {phone(r["phone"])[-10:], email(r["email"])} & known]
+
+
 # --- every old row ------------------------------------------------------
 def old_tables():
     """Tables of the old database, without its views."""
@@ -408,6 +419,7 @@ def check_files(root):
                 if p.is_file() and not p.is_symlink()} if place.is_dir() else {}
         manager = getattr(model, "all_objects", model._default_manager)
         here = {o.pk: getattr(o, field) for o in manager.only("pk", field)}
+        marks = ctx.marks(table, "file")
         for old, pk, wanted in jobs:
             name = re.split(r"[\\/]", wanted)[-1]
             source, ours = have.get(name.casefold()), here.get(pk)
@@ -418,8 +430,12 @@ def check_files(root):
                 except OSError:
                     reason = "PROBLEM: imported, but the file is missing on the new server"
                 else:
-                    if source and source.stat().st_size != size:
-                        reason = "PROBLEM: the file here has another size than the old one"
+                    info = source and source.stat()
+                    if info and info.st_size != size:
+                        # seen by the import, which keeps a file that was here first
+                        reason = ("The new ERP has its own file, which was kept"
+                                  if marks.get(old) == f"{info.st_size}-{int(info.st_mtime)}" else
+                                  "PROBLEM: the file here has another size than the old one")
             elif source is None:
                 if optional:
                     continue                        # nobody has to have a photo
@@ -475,7 +491,9 @@ class Writer:
         label, spec = LISTS.get(table, (f"Old table {table}", None))
         pk = IMPORTED.get(table)
         if lost is None:
-            found = [(NO_PLACE[table], r) for r in rows(f"SELECT * FROM {table}")]
+            whole = stray_leads() if table == "copy_leads" else rows(f"SELECT * FROM {table}")
+            found = [("Not among the leads of the old ERP" if table == "copy_leads"
+                      else sentence(NO_PLACE[table]), r) for r in whole]
         else:
             found, ids = [], sorted(lost, key=lambda k: (lost[k], k))
             for n in range(0, len(ids), 500):

@@ -227,6 +227,44 @@ systemctl is-active jd-erp.service
 - What it prints holds no names and may be pasted into a chat.
 - The lists with names are written to `/var/www/jd-erp-legacy/reports/left_out` and shown under Admin → Legacy Archive → "Not brought over by the import". They stay on the VPS.
 
+## 7d. Test week: saved state before, restored after
+
+Test records must not reach the live data. A test receipt is the worst case: it takes the next number, the old ERP issues the same number to a real student, and the import then has to rename the real one. So the state before the tests is saved and put back afterwards. Settings made during the test week are lost: note them, or make them before saving.
+
+Both blocks stop at the first error. If one does not end with its `... OK` line, send Mahir the output before doing anything else.
+
+Before the first test:
+```bash
+( set -euo pipefail
+F=/root/jd-erp-states/before-tests.sql.gz
+[ ! -e $F ] || { echo "Already saved: $F. Nothing done."; exit 1; }
+install -d -m 700 /root/jd-erp-states
+umask 077
+systemctl stop jd-erp.service
+trap 'systemctl start jd-erp.service' EXIT
+mysqldump --single-transaction --routines --triggers jd_erp_db | gzip > $F.part
+zcat $F.part | tail -1 | grep "Dump completed"
+mv $F.part $F
+ls -lh $F
+echo "SAVE OK" )
+```
+After the last test (removes everything entered in the new ERP since):
+```bash
+( set -euo pipefail
+F=/root/jd-erp-states/before-tests.sql.gz
+zcat $F | tail -1 | grep "Dump completed"
+umask 077
+systemctl stop jd-erp.service
+mysqldump --single-transaction --routines --triggers jd_erp_db | gzip > /root/jd-erp-states/after-tests_$(date +%Y%m%d-%H%M%S).sql.gz
+mysql -e "DROP DATABASE jd_erp_db; CREATE DATABASE jd_erp_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+zcat $F | mysql jd_erp_db
+cd /var/www/jd-erp
+sudo -u www-data -H env HOME=/tmp venv/bin/python manage.py migrate --noinput
+systemctl start jd-erp.service
+echo "RESTORE OK" )
+```
+Then section 7b (fresh copy and import) and 7c.
+
 ## 8. Session 3 – final day
 
 | Step | Who | Action | Rollback |

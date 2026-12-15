@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.core import mail
+from django.core.files.base import ContentFile
 from django.core.management import CommandError, call_command
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, override_settings
@@ -1108,6 +1109,26 @@ class LeftOutTests(RecordTests):
         check = left_out.Check(base.Context(), left_out.before_trial())     # no trial: no reasons
         self.assertEqual(check.missing["feecollection"], {4: "No reason known"})
         self.assertTrue(check.bad["rows without an explanation"])
+
+    def test_only_people_missing_from_the_leads(self):
+        with connection.cursor() as c:
+            c.execute("CREATE TABLE copy_leads (name text, email text, phone text, city text, "
+                      "state text)")
+        for name, tel in (("Zed", "+91 98111 11111"), ("New", "9822222222"), ("Junk", "")):
+            put("copy_leads", name=name, phone=tel, email="")
+        left_out.Writer(self.tmp / "lists").table("copy_leads")
+        self.assertEqual([r["Name"] for r in self.read("copy-leads")], ["New", "Junk"])
+
+    def test_own_photo_is_kept(self):
+        folder = self.tmp / "up" / "employee_images"
+        folder.mkdir(parents=True)
+        (folder / "100.jpg").write_bytes(b"\xff\xd8\xff\xe0 old photo")
+        with override_settings(MEDIA_ROOT=str(self.tmp / "media")):
+            self.asha.photo.save("a.jpg", ContentFile(b"\xff\xd8\xff\xe0"))
+            self.run_import(files=str(self.tmp / "up"))
+            out = self.check()
+        self.assertIn("1  The new ERP has its own file, which was kept", out)
+        self.assertNotIn("PROBLEM", out)
 
     def test_passwords_are_never_written(self):
         with override_settings(LEGACY_LEFT_OUT_DIR=str(self.tmp / "lists")):
