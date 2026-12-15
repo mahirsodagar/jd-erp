@@ -194,6 +194,10 @@ class ImportCase(TestCase):
         held(2, batch_id=4, slot_id=2)                        # same teacher, same time
         held(3, slot_id=3, remarks="Rain")                    # holiday
         held(4, sub_id=77)                                    # subject was deleted
+        held(6, instur_id=12, attendance_date="2025-07-12")   # login left, staff record deleted
+        held(7, instur_id=404)                                # nobody
+        put("users", user_id=12, emp_pkid=555, user_name="wendy", Name="Wendy", role_id="5",
+            email="wendy@x.in")
         held(5, attendance_date="2025-07-11", att_status=0, freeze_status=1)
         for i, s, t, a in ((1, 1, 1, "P"), (2, 7, 1, "A"), (3, 1, 2, "L"), (4, 1, 3, "H"),
                            (5, 1, 4, "P"), (6, 99, 1, "P"), (7, 7, 1, "P"), (8, 1, 88, "P")):
@@ -571,6 +575,16 @@ class TimetableTests(ImportCase):
         self.assertEqual(Holiday.objects.count(), 1)
         self.assertIn("timetable_pub,4,Deleted or missing subject", self.report())
         self.assertIn("1 attendance rows", self.report())
+
+    def test_teacher_without_staff_record(self):
+        self.run_import()
+        e = self.held(6).instructor
+        self.assertEqual((e.first_name, e.status, e.is_teaching, e.user_account.username),
+                         ("Wendy", Employee.Status.INACTIVE, True, "wendy"))
+        self.assertIn("timetable_pub,7,Deleted or missing teacher", self.report())
+        n = Employee.all_objects.count()
+        self.assertIn("Changed since the last import: 0", self.run_import())
+        self.assertEqual(Employee.all_objects.count(), n)
 
     def test_clash_rules_still_hold_for_new_classes(self):
         self.run_import()

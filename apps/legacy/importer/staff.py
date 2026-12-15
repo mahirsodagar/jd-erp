@@ -23,6 +23,7 @@ UNKNOWN_DATE = date(1900, 1, 1)
 def run(ctx):
     employees(ctx)
     users(ctx)
+    teachers_without_employee(ctx)
 
 
 def _named(model, old_names):
@@ -125,6 +126,47 @@ def employees(ctx):
             status=Employee.Status.INACTIVE, status_reason="Former staff, from the old ERP.",
         )))
     ctx.create("emp_master", pairs)
+
+
+def teachers_without_employee(ctx):
+    """The old timetable names a login. Where its staff record was deleted
+    the old ERP still shows and counts the classes, so such a teacher
+    gets an Inactive staff record here."""
+    table, known = "users_employee", ctx.map("users_employee")
+    emps, account = ctx.map("emp_master"), ctx.map("users")
+    teach = {num(r["u"]) for r in rows("SELECT DISTINCT instur_id AS u FROM timetable_pub")}
+    todo = [r for r in rows("SELECT user_id, emp_pkid, Name, created_on FROM users ORDER BY user_id")
+            if r["user_id"] in teach and r["user_id"] not in known
+            and num(r["emp_pkid"]) not in emps]
+    if not todo:
+        return
+    of_account = {e.user_account_id: e for e in Employee.all_objects.exclude(user_account=None)}
+    codes = Unique(Employee.all_objects.values_list("emp_code", flat=True))
+    blank = _named(Department, {0: "Not recorded (old ERP)"})[0], \
+        _named(Designation, {0: "Not recorded (old ERP)"})[0]
+    state, city = ctx.places.find(*_any_city(ctx))
+    linked, pairs = [], []
+    for r in todo:
+        uid = r["user_id"]
+        hit = of_account.get(account.get(uid))
+        if hit:
+            linked.append((uid, hit))
+            continue
+        joined = day(r["created_on"]) or UNKNOWN_DATE
+        pairs.append((uid, Employee(
+            emp_code=codes.take(f"OLD-U{uid}", uid, 20), first_name=line(r["Name"], 60) or "Unknown",
+            dob=UNKNOWN_DATE, nationality="INDIAN", gender="O", employment_type=1,
+            date_of_appointment=joined, date_of_joining=joined,
+            department_id=blank[0], designation_id=blank[1],
+            campus=Campus.objects.get(code="BLR"), institute=Institute.objects.get(code="JDIFT"),
+            current_state_id=state, current_city_id=city, permanent_state_id=state,
+            permanent_city_id=city, email_primary=f"old-teacher-{uid}@example.invalid",
+            user_account_id=account.get(uid), is_teaching=True, status=Employee.Status.INACTIVE,
+            status_reason="Staff record was deleted in the old ERP.")))
+        ctx.warn("users", uid, "Teacher whose staff record was deleted in the old ERP; "
+                 "created Inactive", line(r["Name"]))
+    ctx.link(table, linked)
+    ctx.create(table, pairs)
 
 
 def gender(v):

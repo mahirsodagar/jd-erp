@@ -164,7 +164,9 @@ Program list: `legacy_program_match.csv`.
 
 - Steps `timetable` and `attendance` of `legacy_import`. Also classrooms, time slots (one per start and end time) and the holiday calendar.
 - Imported classes carry `ScheduleSlot.imported` and are exempt from the two clash rules; new classes are not.
-- Classes whose subject, batch or teacher was deleted in the old ERP are rejected (one line each, with the number of attendance rows lost).
+- Classes whose subject or teacher login was deleted are left out: the old ERP's own attendance pages skip them too (inner joins on `subject_master` and `users`). 2026-12-15: 2,398 classes, 37,598 attendance rows, mostly deleted subjects.
+- A teacher whose login exists but whose staff record was deleted gets an Inactive staff record (341 classes, 1,891 attendance rows); the old ERP counts these.
+- Percentages: the old ERP does not count Late as present, the new one does (client decision).
 - A class marked Holiday for everybody becomes Cancelled. Holiday marks are not imported. Marked twice: the last one counts.
 - Attendance has no `LegacyMap` rows: it is matched by class + student on every run, so the old ERP always wins there.
 - `legacy_reconcile` compares present / absent / late and lists what was left out and why.

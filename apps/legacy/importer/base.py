@@ -352,9 +352,10 @@ class Context:
         """old users.user_id -> Employee pk. The old timetable, batches and
         reports store the user id, not the employee id."""
         emps = self.map("emp_master")
-        return {r["user_id"]: emps[num(r["emp_pkid"])]
-                for r in rows("SELECT user_id, emp_pkid FROM users")
-                if num(r["emp_pkid"]) in emps}
+        return {**self.map("users_employee"),
+                **{r["user_id"]: emps[num(r["emp_pkid"])]
+                   for r in rows("SELECT user_id, emp_pkid FROM users")
+                   if num(r["emp_pkid"]) in emps}}
 
     def semester(self, program_id, number):
         """Semester N of a program, created when the program lacks it."""
