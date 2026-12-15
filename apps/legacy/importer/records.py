@@ -107,7 +107,7 @@ def wanted_leave(ctx, table, key, status, start):
     are still ahead (client, 2026-12-15); the rest is in the archive."""
     if status != 1 or key in ctx.map(table) or (start and start >= cutover_date()):
         return True
-    ctx.stats[f"{table} left out: never decided, date has passed"] += 1
+    ctx.leave_out(table, key, "never decided, date has passed")
     return False
 
 
@@ -300,7 +300,7 @@ def hours(value):
     return n.quantize(TENTH) if n <= 24 else None
 
 
-def faculty_days(ctx, left_out=None, odd=None):
+def faculty_days(ctx, odd=None):
     """One record per teacher and day: first old id -> record. The old
     table has a row per day and kind of work."""
     staff, days = ctx.employee_of_user, {}
@@ -314,15 +314,15 @@ def faculty_days(ctx, left_out=None, odd=None):
         reason = ("empty" if not about and not n else "teacher was deleted" if not who
                   else "no date" if not when else "")
         if reason:
-            if left_out is not None:
-                left_out[f"faculty daily report left out: {reason}"] += 1
+            ctx.leave_out("faculty_daily_report", r["pkid"], reason)
             continue
         if (who, when) not in days:
             o = FacultyDailyReport(faculty_id=who, date=when,
                                    submitted_by_id=ctx.user(r["faculty_id"]))
             o._stamp = moment(r["created_on"])
             days[who, when] = (r["pkid"], o)
-        o = days[who, when][1]
+        first, o = days[who, when]
+        ctx.merged.setdefault("faculty_daily_report", {})[r["pkid"]] = first
         kind = {1: "academic", 2: "non_academic"}.get(num(r["fdid"]), "others")
         add(o, f"{kind}_description", about)
         # written twice: the old page always changed both rows
@@ -339,7 +339,7 @@ def add(o, field, value):
 def faculty_reports(ctx):
     table = "faculty_daily_report"
     keys, pairs, odd = Keys(ctx, table, FacultyDailyReport, "faculty_id", "date"), [], Counter()
-    days = faculty_days(ctx, ctx.stats, odd)
+    days = faculty_days(ctx, odd)
     ctx.stats["faculty daily report: hours not readable, kept as text"] = sum(odd.values())
     for value, n in odd.most_common(25):
         if n >= 10:
@@ -360,12 +360,13 @@ def admin_reports(ctx):
         reason = ("empty" if not one and not two else "user was deleted" if not who
                   else "no date" if not when else "")
         if reason:
-            ctx.stats[f"admin daily report left out: {reason}"] += 1
+            ctx.leave_out(table, r["pkid"], reason)
             continue
         if (who, when) not in days:
             o = AdminDailyReport(user_id=who, rep_date=when)
             o._stamp = moment(r["created_on"])
             days[who, when] = (r["pkid"], o)
+        ctx.merged.setdefault(table, {})[r["pkid"]] = days[who, when][0]
         add(days[who, when][1], "slot1", one)
         add(days[who, when][1], "slot2", two)
     keys, pairs = Keys(ctx, table, AdminDailyReport, "user_id", "rep_date"), []
@@ -385,7 +386,7 @@ def awards(ctx):
         k, u, b = r["pkid"], student.get(num(r["studentid"])), batch.get(num(r["batchid"]))
         words = [text(r[f]) for f in ("awards", "portfolio", "remarks")]
         if not any(words):
-            ctx.stats["closing award left out: empty"] += 1
+            ctx.leave_out(table, k, "empty")
             continue
         if not u or not b:
             ctx.reject(table, k, "Deleted or missing " + ("student" if not u else "batch"),

@@ -41,24 +41,30 @@ def run(ctx):
     if ctx.dry_run or not ctx.files_root:
         ctx.log("  skipped (trial run, or no --files folder)")
         return
-    root = Path(ctx.files_root)
+    for folder, *job, optional in plan(ctx):
+        copy(ctx, *job[:3], Path(ctx.files_root) / folder, *job[3:], optional=optional)
+
+
+def plan(ctx):
+    """(folder, table, model, field, [(legacy id, pk, file name)], allowed
+    types, optional) of everything that has files."""
     for table, model, field, folder in (
             ("student_master", Student, "photo", "student_images"),
             ("emp_master", Employee, "photo", "employee_images")):
         jobs = [(k, v, f"{k}.jpg") for k, v in ctx.map(table).items()]
-        copy(ctx, table, model, field, root / folder, jobs, PILLOW_IMAGE_MIMES, optional=True)
+        yield folder, table, model, field, jobs, PILLOW_IMAGE_MIMES, True
     for table in DOC_TABLES[:1]:                    # only this table has files
         path = {r["pkid"]: text(r["path"]) for r in rows(f"SELECT pkid, path FROM {table}")}
         jobs = [(k, v, path.get(k)) for k, v in ctx.map(table).items() if path.get(k)]
-        copy(ctx, table, StudentDocument, "file", root / "student_docs", jobs, DOC_TYPES)
+        yield "student_docs", table, StudentDocument, "file", jobs, DOC_TYPES, False
     for table, key, model, field, folder in KEEP_ALL:
         path = {r["k"]: text(r["attachment"])
                 for r in rows(f"SELECT {key} AS k, attachment FROM {table}")}
         jobs = [(k, v, path[k]) for k, v in ctx.map(table).items() if path.get(k)]
-        copy(ctx, table, model, field, root / folder, jobs, None)
+        yield folder, table, model, field, jobs, None, False
 
 
-def copy(ctx, table, model, field, folder, jobs, allowed, optional=False):
+def copy(ctx, table, model, field, folder, jobs, allowed, *, optional=False):
     manager = getattr(model, "all_objects", model._default_manager)
     have = {p.name.casefold(): p for p in folder.iterdir() if p.is_file() and not p.is_symlink()} \
         if folder.is_dir() else {}

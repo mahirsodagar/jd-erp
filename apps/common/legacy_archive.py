@@ -15,14 +15,15 @@ Every query must
 """
 
 import csv
+import json
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 from django.conf import settings
 from django.db import connections
-from django.http import StreamingHttpResponse
+from django.http import FileResponse, StreamingHttpResponse
 from django.utils import timezone
 from rest_framework import status as http
 from rest_framework.response import Response
@@ -264,6 +265,20 @@ def stream_csv(module):
         yield w.writerow([cell(v) for v in row])
 
 
+#: Rows the import itself could not or should not bring over. Their lists
+#: are files written by `manage.py legacy_left_out`.
+LEFT_OUT, LEFT_KEY = "Not brought over by the import", "left-"
+
+
+def left_out_lists() -> dict:
+    """key -> {label, description, rows}. Empty until the command has run."""
+    try:
+        data = json.loads((Path(settings.LEGACY_LEFT_OUT_DIR) / "index.json").read_text())
+        return {LEFT_KEY + i["key"]: i for i in data["lists"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
 class LegacyArchiveListView(APIView):
     """GET: the archived modules with their row counts. A module whose
     table cannot be read gets `rows: null` instead of failing the page."""
@@ -273,7 +288,9 @@ class LegacyArchiveListView(APIView):
     def get(self, request):
         if not is_configured():
             return Response({"configured": False, "modules": []})
-        out = []
+        out = [{"key": key, "group": LEFT_OUT, "label": i["label"],
+                "description": i["description"], "rows": i["rows"]}
+               for key, i in left_out_lists().items()]
         for m in MODULES:
             try:
                 rows = count_rows(m)
@@ -291,6 +308,8 @@ class LegacyArchiveDownloadView(APIView):
 
     def get(self, request, key):
         module = BY_KEY.get(key)
+        if key.startswith(LEFT_KEY) and is_configured():
+            return self.left_out(key)
         if module is None or not is_configured():
             return Response({"detail": "Not found."}, status=http.HTTP_404_NOT_FOUND)
         try:
@@ -304,6 +323,20 @@ class LegacyArchiveDownloadView(APIView):
             stream_csv(module), content_type="text/csv; charset=utf-8")
         resp["Content-Disposition"] = content_disposition(
             ["Legacy", module.label], ".csv")
+        return resp
+
+    def left_out(self, key):
+        # only names from the index: the request never becomes a path
+        item = left_out_lists().get(key)
+        try:
+            if item is None:
+                raise FileNotFoundError
+            fh = open(Path(settings.LEGACY_LEFT_OUT_DIR) / f"{item['key']}.csv", "rb")
+        except OSError:
+            return Response({"detail": "Not found."}, status=http.HTTP_404_NOT_FOUND)
+        resp = FileResponse(fh, content_type="text/csv; charset=utf-8")
+        resp["Content-Disposition"] = content_disposition(
+            ["Not brought over", item["label"]], ".csv")
         return resp
 
 

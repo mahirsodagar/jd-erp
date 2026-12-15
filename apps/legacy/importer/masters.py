@@ -35,7 +35,10 @@ def years(ctx):
     pairs = []
     for r in rows("SELECT acyear_shname, academic_year FROM academic_years"):
         yy = num(r["acyear_shname"])     # the old tables refer to "25", not the pk
-        if not yy or yy in known:
+        if yy in known:
+            continue
+        if not yy:
+            ctx.leave_out("academic_years", yy, "no year number")
             continue
         code = f"{yy}-{yy + 1}"
         obj = AcademicYear.objects.filter(code=code).first()
@@ -63,6 +66,9 @@ def campuses(ctx):
             obj.code, obj.name = COCHIN_CODE, "Cochin"
             obj.save(update_fields=["code", "name", "updated_at"])
         ctx.link("campus_master", [(old, obj)])
+    for r in rows("SELECT campus_id FROM campus_master"):
+        if r["campus_id"] not in CAMPUSES:
+            ctx.leave_out("campus_master", r["campus_id"], "not one of the 7 campuses")
     extra = Campus.objects.filter(code=EXTRA_COCHIN, is_active=True).first()
     if extra:
         cochin = Campus.objects.get(code=COCHIN_CODE)
@@ -150,7 +156,8 @@ def programs(ctx):
             ctx.link("program_master", [(pid, obj)])
             continue
         if pid not in used:
-            continue                       # never used: not brought over
+            ctx.leave_out("program_master", pid, "never used by a batch, student or subject")
+            continue
         name = line(r["program_name"]) if r else f"Deleted program {pid} (old ERP)"
         dur = months(r["duration"]) if r else None
         kind = degree_type(name)
@@ -183,7 +190,10 @@ def program_years(ctx):
     created_here = set()
     for r in rows("SELECT * FROM course_master ORDER BY course_id"):
         cid, program = r["course_id"], prog.get(num(r["program_id"]))
-        if cid in known or not program:
+        if cid in known:
+            continue
+        if not program:
+            ctx.leave_out("course_master", cid, "its program was never used or is deleted")
             continue
         sems = {n for n in map(num, text(r["sem_id"]).split(",")) if 0 < n <= 12}
         name = line(r["course_name"], 150)

@@ -230,3 +230,19 @@ Step `records` (`apps/legacy/importer/records.py`). This is the last import stag
 - Empty in the old ERP, nothing to import: comp-off applications, student requests, penalty receipts, mentoring, payroll.
 - Not imported: `concession_docs` (2 files; concessions have no file field here), `student_sem_map`.
 - `legacy_reconcile` compares report days, report hours and approved leave days.
+
+## 16. What was not brought over (2026-12-15)
+
+`legacy_left_out` (`apps/legacy/left_out.py`) explains every old row with a trial run of the import itself:
+
+| Result | Meaning |
+|---|---|
+| Imported | The record is here. Every field is compared with what the import would write; differences are counted per field (edited here since) |
+| Joined | Rows that became part of another record: several daily report rows of one day |
+| Not imported | With the reason: broken in the old ERP (`ctx.reject`) or left out on purpose (`ctx.leave_out`). One CSV per module |
+| No reason known | Must not happen. Counted as "TO LOOK AT" |
+
+- Importer code must call `ctx.reject` or `ctx.leave_out` for every row it skips.
+- Tables that are not imported are sorted into: Legacy Archive, used for names, not needed, no place here (all rows listed). A table with rows that is in none of these is reported as "NOT COVERED".
+- Files: each imported record with an old file is checked for presence and size.
+- The CSVs stay when `dkul_legacy` is cleaned up. They were made before it, so do not run the command after the clean-up.

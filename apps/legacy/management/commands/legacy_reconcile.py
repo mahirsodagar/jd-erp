@@ -94,8 +94,8 @@ class Command(BaseCommand):
                               f"{new[k]:>16,.0f}{diff:>8,.0f}")
 
     def attendance(self):
-        ours, left_out = set(self.ctx.map("timetable_pub").values()), Counter()
-        old = Counter(st for _, _, st, _ in timetable.wanted(self.ctx, left_out))
+        ours = set(self.ctx.map("timetable_pub").values())
+        old = Counter(st for _, _, st, _ in timetable.wanted(self.ctx))
         new = Counter()
         for r in Attendance.objects.order_by().values("schedule_slot_id", "status") \
                 .annotate(n=Count("id")).iterator():
@@ -105,7 +105,8 @@ class Command(BaseCommand):
         for k in sorted(set(old) | set(new)):
             self.bad += old[k] != new[k]
             self.stdout.write(f"{k:40}{old[k]:>16,}{new[k]:>16,}{new[k] - old[k]:>8,}")
-        for k, n in sorted(left_out.items()):
+        for k, n in sorted(Counter(why for t, _, why in self.ctx.left_out
+                                   if t == "attendance_master").items()):
             self.stdout.write(f"{'left out: ' + k:40}{n:>16,}")
 
     def points(self):

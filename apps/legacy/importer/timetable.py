@@ -151,9 +151,9 @@ def classes(ctx):
 
 
 # --- attendance: a million rows -------------------------------------------
-def wanted(ctx, left_out):
+def wanted(ctx):
     """(class pk, student pk, status, old row) of every old row that belongs
-    here; the others are counted in `left_out`. Keyed by class and student,
+    here; the others go to `ctx.left_out`. Keyed by class and student,
     so no LegacyMap rows are kept for them."""
     slot, student = ctx.map("timetable_pub"), ctx.map("student_master")
     # marked twice: the last one counts
@@ -176,7 +176,7 @@ def wanted(ctx, left_out):
                       "unknown mark" if mark not in STATUS else
                       "marked twice" if last.get(old, r["pkid"]) != r["pkid"] else "")
             if reason:
-                left_out[reason] += 1
+                ctx.leave_out("attendance_master", r["pkid"], reason)
             else:
                 yield s, u, STATUS[mark], r
 
@@ -204,14 +204,14 @@ def run_attendance(ctx):
             .values_list("pk", "schedule_slot_id", "student_id", "status").iterator(CHUNK)
             if s in ours}
     pk = Attendance.objects.aggregate(m=Max("pk"))["m"] or 0
-    left_out, new, change, made = Counter(), [], {}, 0
+    new, change, made = [], {}, 0
 
     def flush():
         with own_times(Attendance, "marked_at", "created_at"):
             Attendance.objects.bulk_create(new, batch_size=2000)
         new.clear()
 
-    for s, u, status, r in wanted(ctx, left_out):
+    for s, u, status, r in wanted(ctx):
         was = have.pop((s << 32) + u, None)
         if was is None:
             pk, made = pk + 1, made + 1
@@ -238,5 +238,3 @@ def run_attendance(ctx):
         ctx.warn(table, "", "Attendance rows not in the old ERP; still here", str(len(gone)))
     ctx.stats["attendance: created"] += made
     ctx.stats["attendance: updated"] += sum(map(len, change.values()))
-    for reason, n in left_out.items():
-        ctx.stats[f"attendance left out: {reason}"] += n

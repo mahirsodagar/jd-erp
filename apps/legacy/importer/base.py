@@ -181,10 +181,14 @@ def fingerprinted(mark):
 
 # --- one run ------------------------------------------------------------
 class Context:
-    def __init__(self, *, dry_run=False, log=print, files_root=None, remove=False):
+    def __init__(self, *, dry_run=False, log=print, files_root=None, remove=False, compare=False):
+        self.compare = compare     # also check every imported record field by field
         self.remove, self.started = remove, timezone.now()
         self.dry_run, self.log, self.files_root = dry_run, log, files_root
         self.rejects, self.warnings, self.updates = [], [], []
+        self.left_out = []         # (table, legacy id, reason): not wanted here
+        self.merged = {}           # table -> {legacy id: id of the row it went into}
+        self.differs = []          # (table, legacy id, [fields]), only with `compare`
         self.stats = Counter()
         self._maps = {}
         self.touched = {}          # table -> {legacy id: set of changed fields}
@@ -197,6 +201,12 @@ class Context:
             return
         self.rejects.append(("REJECTED", table, legacy_id, reason, detail))
         self.stats[f"{table}: rejected"] += 1
+
+    def leave_out(self, table, legacy_id, reason):
+        """Not brought over on purpose. Kept apart from the rejects, which
+        are broken rows; `legacy_left_out` lists both."""
+        self.left_out.append((table, legacy_id, reason))
+        self.stats[f"{table} left out: {reason}"] += 1
 
     def warn(self, table, legacy_id, reason, detail=""):
         self.warnings.append(("CHECK", table, legacy_id, reason, detail))
@@ -253,12 +263,17 @@ class Context:
         self._shorten(table, model, pairs)
         warned = len(self.warnings)
         # imported before fingerprints existed: compare with the record itself
-        bare = {known[k] for k, _ in pairs if not fingerprinted(before[k])}
+        bare = {known[k] for k, _ in pairs if self.compare or not fingerprinted(before[k])}
         here = {o.pk: o for o in manager.all() if o.pk in bare} if bare else {}
         same, marks, work = set(), [], []
         for k, o in pairs:
             o.pk, mark, now = known[k], before[k], prints(o, skip)
             first = not fingerprinted(mark)
+            if self.compare:
+                was = prints(here[o.pk], skip)
+                diff = [f for f in now if now[f] != was[f]]
+                if diff:
+                    self.differs.append((table, k, diff))
             if first:
                 was = prints(here[o.pk], skip)
                 diff = [f for f in now if now[f] != was[f]]

@@ -129,6 +129,10 @@ if env("LEGACY_DATABASE_URL", default=""):
 # dated before it are archived, later ones are imported.
 _cutover = env("LEGACY_CUTOVER_DATE", default="")
 LEGACY_CUTOVER_DATE = date.fromisoformat(_cutover) if _cutover else None
+# Lists of what the import left out, written by `legacy_left_out` and shown
+# under Admin > Legacy Archive. Never inside media/ or static/.
+LEGACY_LEFT_OUT_DIR = env("LEGACY_LEFT_OUT_DIR",
+                          default="/var/www/jd-erp-legacy/reports/left_out")
 
 
 # --- Cache (DRF throttles live here) --------------------------------------

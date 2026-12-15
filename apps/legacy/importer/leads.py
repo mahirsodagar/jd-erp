@@ -343,12 +343,12 @@ def activity(ctx):
     for r in rows(f"SELECT * FROM {table} ORDER BY pkid"):
         k, note = num(r["lead_id"]), text(r["activity_remarks"])
         if k not in lead:
-            ctx.stats["lead activity left out: lead was deleted"] += 1
+            ctx.leave_out(table, r["pkid"], "lead was deleted")
             continue
         was = now.get(k, ST.ACTIVE)
         word = norm(note)
         if word == "leadfollowupupdated":
-            ctx.stats["lead activity left out: only says \"follow-up updated\""] += 1
+            ctx.leave_out(table, r["pkid"], 'only says "follow-up updated"')
             continue
         # The old page wrote "Enrolled" for Application Submitted, and
         # nothing at all for Enrolled.
@@ -356,7 +356,7 @@ def activity(ctx):
                "leadstatuschangedtoenrolled": ST.APPLICATION_SUBMITTED}.get(word)
         if not word:
             if final[k] != ST.ENROLLED:
-                ctx.stats["lead activity left out: empty"] += 1
+                ctx.leave_out(table, r["pkid"], "empty")
                 continue
             new = ST.ENROLLED
         if new:

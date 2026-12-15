@@ -222,9 +222,9 @@ def courseware(ctx):
     for r in rows(f"SELECT * FROM {table} ORDER BY pk_id"):
         t, u = topic.get(num(r["ctopic_id"])), student.get(num(r["student_id"]))
         if not t or not u:
-            ctx.stats["courseware given to: topic or student missing"] += 1
+            ctx.leave_out(table, r["pk_id"], "topic or student missing or not imported")
         elif not keys.free(r["pk_id"], t, u):
-            ctx.stats["courseware given to: repeated"] += 1
+            ctx.leave_out(table, r["pk_id"], "same topic given to the same student twice")
         else:
             o = CoursewareMapping(topic_id=t, student_id=u)
             o._stamp = moment(r["created_on"])

@@ -5,6 +5,7 @@ import csv
 import io
 import tempfile
 from datetime import date
+from pathlib import Path
 from unittest.mock import patch
 
 from django.conf import settings
@@ -94,6 +95,22 @@ class LegacyArchiveTests(TestCase):
         self.assertTrue(d["configured"])
         self.assertEqual(rows["staff-pending-leaves"], 1)
         self.assertEqual(rows["report-links"], 7)
+
+    def test_lists_of_the_import(self):
+        with tempfile.TemporaryDirectory() as d, override_settings(LEGACY_LEFT_OUT_DIR=d):
+            self.assertEqual(self.client.get(f"{URL}left-feecollection/").status_code, 404)
+            (Path(d) / "feecollection.csv").write_text("Why,Receipt\nx,1\n")
+            (Path(d) / "index.json").write_text(
+                '{"lists": [{"key": "feecollection", "label": "Fee receipts", '
+                '"description": "x: 1", "rows": 1}]}')
+            first = self.client.get(URL).json()["modules"][0]
+            self.assertEqual((first["key"], first["label"], first["rows"]),
+                             ("left-feecollection", "Fee receipts", 1))
+            r = self.client.get(f"{URL}left-feecollection/")
+            self.assertEqual(b"".join(r.streaming_content), b"Why,Receipt\nx,1\n")
+            self.assertEqual(self.client.get(f"{URL}left-index/").status_code, 404)
+            self.client.force_authenticate(self.other)
+            self.assertEqual(self.client.get(f"{URL}left-feecollection/").status_code, 403)
 
     def test_permission_and_unknown_key(self):
         self.assertEqual(self.client.get(f"{URL}users/").status_code, 404)

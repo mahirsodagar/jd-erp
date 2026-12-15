@@ -1,6 +1,7 @@
 """Import of the old PHP ERP: a small copy of the old tables is built in
 the test database and imported. `rows()` is pointed at that database."""
 
+import csv
 import os
 import tempfile
 from datetime import date, timedelta
@@ -36,6 +37,7 @@ from apps.relieving.models import RelievingApplication
 from apps.student_leaves.models import StudentLeaveApplication
 from apps.tasks.models import Task
 
+from . import left_out
 from .importer import base, leads, records
 from .models import LegacyMap
 from .tests_schema import TABLES
@@ -720,7 +722,7 @@ class CourseworkTests(ImportCase):
         t = self.of(CoursewareTopic, "courseware_master", 1)
         self.assertEqual((t.is_published, t.mappings.count(), t.attachments.get().name),
                          (True, 1, "slides"))
-        self.assertIn("given to: repeated", out)
+        self.assertIn("given to the same student twice", out)
         q = self.of(TestQuestion, "test_questions", 1)
         self.assertEqual((q.options, q.answer_key), (["a", "b", "c", "d"], "1"))
         done, idle = (self.of(TestAttempt, "test_mapping", n) for n in (1, 2))
@@ -1021,6 +1023,98 @@ class RecordTests(ImportCase):
                           (".5", "0.5"), (".5 hrs", "0.5"), ("1/2", "0.5"), ("930", None),
                           ("10am-5pm", None), ("Holiday", None)):
             self.assertEqual(records.hours(raw), want and Decimal(want), raw)
+
+
+class LeftOutTests(RecordTests):
+    """Every old row is accounted for, and the rest is readable."""
+    test_records = test_second_import = test_hours = None
+
+    @classmethod
+    def legacy(cls):
+        super().legacy()
+        put("leads", pkid=1, name="Zed", phone="9811111111", lead_status_id="1", created_by="10",
+            created_on="2025-01-01 10:00:00")
+        for pk, lead, note in ((1, 1, "Lead Follow-Up updated"), (2, 9, "Lead Assigned")):
+            put("lead_activity", pkid=pk, lead_id=lead, activity_remarks=note,
+                created_on="2025-01-01 10:00:00")
+        with connection.cursor() as c:
+            c.execute("CREATE TABLE instur_batch (pk_id integer, instur_id integer, batch_id "
+                      "integer, sub_id integer, entry_uid integer, entry_date text)")
+            c.execute("CREATE TABLE mystery (id integer)")
+            c.execute("INSERT INTO instur_batch VALUES (1, 10, 1, 77, 10, NULL)")
+
+    def check(self, tables=(), **kw):
+        up = self.tmp / "up"
+        (up / "student_docs").mkdir(parents=True, exist_ok=True)
+        with override_settings(LEGACY_LEFT_OUT_DIR=str(self.tmp / "lists")), \
+                patch.object(left_out, "old_tables", lambda: sorted({*TABLES, *tables})):
+            out = StringIO()
+            call_command("legacy_left_out", files=str(up), stdout=out, **kw)
+        return out.getvalue()
+
+    def read(self, key):
+        with open(self.tmp / "lists" / f"{key}.csv", encoding="utf-8-sig") as fh:
+            return list(csv.DictReader(fh))
+
+    def test_everything_is_explained(self):
+        self.run_import()
+        before = LegacyMap.objects.count(), FacultyDailyReport.objects.count()
+        out = self.check(["instur_batch"])
+        self.assertIn("RESULT: every old row is imported, or listed with the reason", out)
+        self.assertIn("      none\nWhat another import would add or change now\n      nothing", out)
+        for name in ("Nina", "Zed", "Asha", "JDBNG"):
+            self.assertNotIn(name, out)                    # this output is pasted into a chat
+        self.assertEqual(before, (LegacyMap.objects.count(), FacultyDailyReport.objects.count()))
+
+        [receipt] = self.read("feecollection")
+        self.assertEqual((receipt["Receipt no"], receipt["Student"], receipt["Mode"]),
+                         ("JDBNG0012-2025", "(enrolment 404 was deleted)", "Credit card"))
+        self.assertEqual(receipt["Why it was not brought over"],
+                         "Enrolment missing or not imported")
+        marks = {r["Old record no"]: r for r in self.read("attendance-master")}
+        self.assertEqual((marks["4"]["Student"], marks["4"]["Mark"], marks["4"]["Teacher"]),
+                         ("Nina", "Holiday", "Asha Rao"))
+        self.assertEqual(marks["6"]["Student"], "(deleted, old no. 99)")
+        self.assertEqual(marks["8"]["Date"], "(class 88 was deleted)")
+        [leave] = [r for r in self.read("emp-leaves-apply") if r["Old record no"] == "2"]
+        self.assertEqual((leave["Employee"], leave["Status"], leave["Leave type"]),
+                         ("Asha Rao (JD007)", "Pending", "Casual Leave"))
+        self.assertEqual(self.read("instur-batch")[0]["Subject"], "(deleted, old no. 77)")
+        self.assertEqual(len(self.read("lead-activity")), 2)
+        self.assertEqual({r["Old file"] for r in self.read("files")}, {"1_1.pdf", "x.php"})
+        rows = {r["Old table"]: r for r in self.read("overview")}
+        # rows 2-4 of the same day went into row 1, row 5 was empty
+        r = rows["faculty_daily_report"]
+        self.assertEqual([r[k] for k in ("Old rows", "Brought over", "Joined with another row",
+                                         "Not brought over")], ["5", "1", "3", "1"])
+
+    def test_problems_are_reported(self):
+        self.run_import()
+        LegacyMap.objects.filter(table="users", legacy_id=10).update(table="lost")
+        Student.objects.filter(student_name="Nina").update(nationality="Edited")
+        Attendance.objects.first().delete()
+        put("student_remarks", pkid=5, student_id=1, remarks="New this week")
+        out = self.check(["mystery"])
+        self.assertNotIn("RESULT: every", out)
+        self.assertRegex(out, r"student_master +1  nationality")
+        self.assertIn("TO LOOK AT: 1 attendance rows waiting", out)
+        self.assertIn("1  New or changed in the old ERP: the next import brings it", out)
+        with connection.cursor() as c:
+            c.execute("INSERT INTO mystery VALUES (1)")
+        self.assertIn("TO LOOK AT: 1 old tables nobody decided about", self.check(["mystery"]))
+
+    def test_row_without_a_reason(self):
+        self.run_import()
+        check = left_out.Check(base.Context(), left_out.before_trial())     # no trial: no reasons
+        self.assertEqual(check.missing["feecollection"], {4: "No reason known"})
+        self.assertTrue(check.bad["rows without an explanation"])
+
+    def test_passwords_are_never_written(self):
+        with override_settings(LEGACY_LEFT_OUT_DIR=str(self.tmp / "lists")):
+            left_out.Writer(self.tmp / "lists").table("users", {11: "x"})
+        [user] = self.read("users")
+        self.assertEqual(user["user_name"], "vikram")
+        self.assertNotIn("oldpw", user.values())
 
 
 class CleaningTests(TestCase):

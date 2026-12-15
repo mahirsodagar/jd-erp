@@ -211,6 +211,22 @@ systemctl start jd-erp.service
 ```
 Records deleted in the old ERP are only listed ("Deleted in the old ERP; still here"). After checking the list, repeat the import with `--remove-deleted` to remove them here too. One that other records depend on is never removed. Until then `legacy_reconcile` can show a difference for them.
 
+## 7c. Is everything here? What is not, and why?
+
+Run after `legacy_reconcile`, on the same old copy. It repeats the import as a trial and undoes it, compares every imported record field by field, and accounts for each old row and table.
+
+```bash
+cd /var/www/jd-erp
+A="sudo -u www-data -H env HOME=/tmp venv/bin/python manage.py"
+systemctl stop jd-erp.service
+$A legacy_left_out                               # should end with "every old row is imported, or listed with the reason"
+systemctl start jd-erp.service
+systemctl is-active jd-erp.service
+```
+
+- What it prints holds no names and may be pasted into a chat.
+- The lists with names are written to `/var/www/jd-erp-legacy/reports/left_out` and shown under Admin → Legacy Archive → "Not brought over by the import". They stay on the VPS.
+
 ## 8. Session 3 – final day
 
 | Step | Who | Action | Rollback |
