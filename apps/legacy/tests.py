@@ -1,6 +1,7 @@
 """Import of the old PHP ERP: a small copy of the old tables is built in
 the test database and imported. `rows()` is pointed at that database."""
 
+import os
 import tempfile
 from datetime import date
 from decimal import Decimal
@@ -9,13 +10,17 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.core import mail
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, override_settings
 
-from apps.academics.models import Attendance, ScheduleSlot
+from apps.academics.models import (
+    Assignment, AssignmentSubmission, Attendance, MarksEntry, ScheduleSlot, TestAttempt,
+    TestQuestion,
+)
 from apps.accounts.models import User
 from apps.admissions.models import Enrollment, Student, StudentDocument
+from apps.courseware.models import CoursewareAttachment, CoursewareMapping, CoursewareTopic
 from apps.employees.models import Department, Designation, Employee, Holiday
 from apps.fees.models import Concession, FeeReceipt, Installment
 from apps.fees.services.balance import enrollment_balance
@@ -208,9 +213,10 @@ class ImportCase(TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
-        p = patch.object(base, "ALIAS", "default")
-        p.start()
-        self.addCleanup(p.stop)
+        for p in (patch.object(base, "ALIAS", "default"),
+                  patch("apps.legacy.importer.files.SPARE", 0)):
+            p.start()
+            self.addCleanup(p.stop)
 
     def run_import(self, step="all", command="legacy_import", **kw):
         out = StringIO()
@@ -630,6 +636,136 @@ class TimetableTests(ImportCase):
         self.run_import(remove_deleted=True)
         self.assertEqual(len(self.marks()), 3)
         self.assertIn("everything imported agrees", self.run_import(command="legacy_reconcile"))
+
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class CourseworkTests(ImportCase):
+    @classmethod
+    def legacy(cls):
+        super().legacy()
+        on = {"created_by": 10, "created_on": "2025-08-01 10:00:00"}
+        put("marksentry", pkid=1, studentid=1, batchid=1, semid=3, subjectid=1, iamax=40,
+            iamarks=31, publish=1, **on)
+        put("marksentry", pkid=2, studentid=7, batchid=1, semid=1, subjectid=1, iamax=40,
+            iamarks=20, eamax=60, eamarks=50, publish=0, **on)
+        put("marksentry", pkid=3, studentid=7, batchid=1, semid=1, subjectid=77, publish=0, **on)
+        put("assignment_master", assignment_id=1, acad_year=25, assignment_name="Moodboard",
+            assmentype="IA", attachment="11.pdf", subject_id=1, batch_id=1, max_marks=20, **on)
+        # names no batch: students 1 and 7 were in batch 1 that year
+        put("assignment_master", assignment_id=2, acad_year=25, assignment_name="Old one",
+            attachment="12.html", subject_id=1, max_marks=20, **on)
+        put("assignment_master", assignment_id=3, acad_year=25, assignment_name="Never given",
+            subject_id=1, max_marks=20, **on)
+        for i, a, s, end in ((1, 1, 1, "2025-08-10 18:00:00"), (2, 1, 7, "2025-08-12 18:00:00"),
+                             (3, 2, 1, "2025-08-10 18:00:00"), (4, 2, 7, "2025-08-10 18:00:00")):
+            put("assignment_mapping", pk_id=i, assignment_id=a, student_id=s, e_datetime=end, **on)
+        for i, a, s, st, m, f in ((1, 1, 1, 2, 17, "21.pdf"), (2, 1, 7, 1, None, "22.psd"),
+                                  (3, 2, 1, 0, None, "23.pdf"), (4, 99, 1, 1, None, "x.pdf")):
+            put("assignment_studentmarks", pk_id=i, assignment_id=a, student_id=s, status=st,
+                marks=m, attachment=f, remarks="Redo" if st == 0 else "", created_by=10,
+                created_on="2025-08-20 10:00:00")
+        put("courseware_master", ctopic_id=1, ctopic_name="Week 1", acad_year=25, batch_id=1,
+            subject_id=1, **on)
+        for i in (1, 2):                                      # given twice
+            put("courseware_mapping", pk_id=i, ctopic_id=1, student_id=1, **on)
+        put("courseware_attachment", pk_id=1, ctopic_id=1, attachment="31.pdf",
+            attachment_name="slides", **on)
+        put("test_master", test_id=1, test_name="Quiz", test_marks="5", test_time=30, acad_year=25,
+            program_id=65, subject_id=1, **on)
+        put("test_questions", qns_id=1, test_id=1, qns_desc="Pick", option1="a", option2="b",
+            option3="c", option4="d", answer_key="2", pos_mark="2", qns_type="1", **on)
+        put("test_questions", qns_id=2, test_id=1, qns_desc="Explain", answer_key="free",
+            pos_mark="3", qns_type="2", **on)
+        for i, s in ((1, 1), (2, 7)):
+            put("test_mapping", pk_id=i, test_id=1, student_id=s, status=2 - i,
+                s_datetime="2025-08-05 10:00:00", e_datetime="2025-08-06 10:00:00", **on)
+        for i, q, a, m in ((1, 1, "2", ""), (2, 2, "because", "1.5")):
+            put("student_test_response", pk_id=i, student_id=1, qns_id=q, response=a, marks=m,
+                created_on="2025-08-05 11:00:00")
+
+    def of(self, model, table, old):
+        return model.objects.get(pk=LegacyMap.objects.get(table=table, legacy_id=old).new_id)
+
+    def test_marks(self):
+        self.run_import()
+        a, b = (self.of(MarksEntry, "marksentry", n) for n in (1, 2))
+        self.assertEqual((a.ia_marks, a.ea_marks, a.ea_max, a.published, a.semester.number,
+                          a.published_at.year), (31, None, 40, True, 3, 2025))
+        self.assertEqual((b.ea_marks, b.ea_max, b.published, b.published_at), (50, 60, False, None))
+        self.assertIn("marksentry,3,Deleted or missing subject", self.report())
+
+    def test_assignments(self):
+        self.run_import()
+        a, b = (self.of(Assignment, "assignment_master", n) for n in (1, 2))
+        self.assertEqual((a.title, a.batch.name, a.campus, a.max_marks, a.is_published,
+                          a.due_date.isoformat()),
+                         ("Moodboard", "Batch A", self.campus_blr, 20, True,
+                          "2025-08-12T12:30:00+00:00"))
+        self.assertEqual(b.batch, a.batch)
+        self.assertIn("assignment_master,3,", self.report())
+        done, sent, redo = (self.of(AssignmentSubmission, "assignment_studentmarks", n)
+                            for n in (1, 2, 3))
+        self.assertEqual((done.status, done.grade, done.graded_by), ("GRADED", 17, self.staff_login))
+        self.assertEqual((sent.status, sent.grade, sent.graded_at), ("SUBMITTED", None, None))
+        self.assertEqual((redo.status, redo.feedback), ("RESUBMIT", "Redo"))
+
+    def test_courseware_and_tests(self):
+        out = self.run_import()
+        t = self.of(CoursewareTopic, "courseware_master", 1)
+        self.assertEqual((t.is_published, t.mappings.count(), t.attachments.get().name),
+                         (True, 1, "slides"))
+        self.assertIn("given to: repeated", out)
+        q = self.of(TestQuestion, "test_questions", 1)
+        self.assertEqual((q.options, q.answer_key), (["a", "b", "c", "d"], "1"))
+        done, idle = (self.of(TestAttempt, "test_mapping", n) for n in (1, 2))
+        self.assertEqual((done.status, done.total_score, done.test.total_marks),
+                         ("GRADED", Decimal("3.5"), 5))
+        self.assertEqual((idle.status, idle.total_score), ("NOT_STARTED", None))
+        self.assertEqual([(r.answer, r.marks_awarded) for r in done.responses.order_by("id")],
+                         [("1", 2), ("because", Decimal("1.5"))])
+
+    def test_repeat_and_changes(self):
+        self.run_import()
+        self.assertIn("everything imported agrees", self.run_import(command="legacy_reconcile"))
+        out = self.run_import()
+        self.assertIn("Changed since the last import: 0", out)
+        self.assertNotRegex(out, r"(submission|assignment|topic|mapping|marks entry): created")
+        with connection.cursor() as c:
+            c.execute("UPDATE assignment_studentmarks SET status=2, marks=12 WHERE pk_id=2")
+            c.execute("UPDATE marksentry SET eamax=60, eamarks=44 WHERE pkid=1")
+            c.execute("DELETE FROM courseware_mapping WHERE pk_id=1")     # the repeat remains
+        self.run_import()
+        self.assertEqual(self.of(AssignmentSubmission, "assignment_studentmarks", 2).grade, 12)
+        self.assertEqual(self.of(MarksEntry, "marksentry", 1).ea_marks, 44)
+        self.run_import(remove_deleted=True)
+        self.assertEqual(CoursewareMapping.objects.count(), 1)
+        self.assertIn("everything imported agrees", self.run_import(command="legacy_reconcile"))
+
+    def test_files(self):
+        up = self.tmp / "up"
+        for name, data in (("assessments/11.pdf", b"%PDF-1.4 brief"),
+                           ("assessments/12.html", b"hello"), ("courseware/31.pdf", b""),
+                           ("student_assessments/21.pdf", b"%PDF-1.4 work"),
+                           ("student_assessments/22.psd", b"8BPS layers"),
+                           ("student_assessments/23.pdf", b"<?php evil")):
+            (up / name).parent.mkdir(parents=True, exist_ok=True)
+            (up / name).write_bytes(data)
+        os.utime(up / "student_assessments/21.pdf", (1754900000, 1754900000))
+        with override_settings(MEDIA_ROOT=str(self.tmp / "media")):
+            self.run_import(files=str(up))
+            a = self.of(Assignment, "assignment_master", 1)
+            self.assertEqual(a.attachment.read(), b"%PDF-1.4 brief")
+            done, psd, php = (self.of(AssignmentSubmission, "assignment_studentmarks", n)
+                              for n in (1, 2, 3))
+            self.assertEqual((done.file.read(), int(done.submitted_at.timestamp())),
+                             (b"%PDF-1.4 work", 1754900000))
+            self.assertTrue(psd.file.name.endswith(".psd"))
+            self.assertFalse(php.file or self.of(Assignment, "assignment_master", 2).attachment)
+            self.assertFalse(CoursewareAttachment.objects.get().file)
+        with patch("apps.legacy.importer.files.SPARE", 10 ** 18), \
+                override_settings(MEDIA_ROOT=str(self.tmp / "media2")), \
+                self.assertRaisesMessage(CommandError, "Not enough disk space"):
+            self.run_import(files=str(up))
 
 
 class CleaningTests(TestCase):

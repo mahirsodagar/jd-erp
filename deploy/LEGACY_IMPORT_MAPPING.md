@@ -170,3 +170,15 @@ Program list: `legacy_program_match.csv`.
 - A class marked Holiday for everybody becomes Cancelled. Holiday marks are not imported. Marked twice: the last one counts.
 - Attendance has no `LegacyMap` rows: it is matched by class + student on every run, so the old ERP always wins there.
 - `legacy_reconcile` compares present / absent / late and lists what was left out and why.
+
+## 13. Stage 3: marks, assignments, courseware, tests (2026-12-15)
+
+- Step `coursework` (`apps/legacy/importer/coursework.py`); the files follow in step `files`.
+- **Assignments**: due date = the latest one any student had (one per assignment here). The whole batch sees it, the old ERP named students one by one. Not given to anybody = not published. Older ones name no batch: the batch most of its students were in is used; if none can be found they are rejected.
+- **Submissions**: 1 → Submitted, 2 → Graded, 0 → Resubmit requested. Grading overwrote the submission time in the old ERP, so the time of the uploaded file is used.
+- **Marks**: a missing maximum becomes 40. Published stays published.
+- **Courseware**: visible to exactly the students it was given to.
+- **Tests**: option numbers 1-4 become 0-3. Attempts with an unmarked written answer are Submitted, not Graded.
+- **Files**: all types are kept except programs, scripts, web pages, SVG and empty files; those are listed as "File not copied". The step stops before the disk has less than 10 GB left.
+- `legacy_reconcile` compares the sum of all IA, EA and assignment points.
+

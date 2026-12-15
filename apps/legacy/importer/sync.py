@@ -18,7 +18,12 @@ TABLES = (("batch_master", "batch_id"), ("subject_master", "subject_id"), ("fee_
           ("student_master", "pk_id"), ("extradata", "pkid"), ("pg_extardata", "pkid"),
           ("student_remarks", "pkid"), ("student_enrollmentdata", "enrollment_id"),
           ("student_installment", "installment_id"), ("student_concession", "pk_id"),
-          ("feecollection", "pkid"), ("appln_feecollection", "pkid"), ("timetable_pub", "pk_id"))
+          ("feecollection", "pkid"), ("appln_feecollection", "pkid"), ("timetable_pub", "pk_id"),
+          ("marksentry", "pkid"), ("assignment_master", "assignment_id"),
+          ("assignment_studentmarks", "pk_id"), ("courseware_master", "ctopic_id"),
+          ("courseware_attachment", "pk_id"), ("courseware_mapping", "pk_id"),
+          ("test_master", "test_id"), ("test_questions", "qns_id"), ("test_mapping", "pk_id"),
+          ("student_test_response", "pk_id"))
 
 
 def run(ctx):

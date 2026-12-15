@@ -127,4 +127,44 @@ TABLES = {
     "attendance_master": (
         "pkid:i student_id tt_pub_slotid attendance created_on created_by"
     ),
+    "marksentry": (
+        "pkid:i studentid:i batchid:i semid:i subjectid:i iamax:i iamarks:i eamax:i eamarks:i "
+        "publish:i created_by:i created_on"
+    ),
+    "assignment_master": (
+        "assignment_id:i acad_year:i assignment_name assmentype attachment subject_id:i "
+        "batch_id:i max_marks:i created_by:i created_on"
+    ),
+    "assignment_mapping": (
+        "pk_id:i assignment_id:i student_id:i batch_id:i s_datetime e_datetime created_by:i "
+        "created_on"
+    ),
+    "assignment_studentmarks": (
+        "pk_id:i assignment_id:i student_id:i attachment marks:i remarks status:i created_by:i "
+        "created_on"
+    ),
+    "courseware_master": (
+        "ctopic_id:i ctopic_name acad_year:i batch_id:i subject_id:i created_by:i created_on"
+    ),
+    "courseware_mapping": (
+        "pk_id:i ctopic_id:i student_id:i batch_id:i s_datetime e_datetime created_by:i created_on"
+    ),
+    "courseware_attachment": (
+        "pk_id:i ctopic_id:i attachment attachment_name created_by:i created_on"
+    ),
+    "test_master": (
+        "test_id:i test_name test_instructions test_marks test_time:i acad_year:i program_id:i "
+        "subject_id:i created_by:i created_on"
+    ),
+    "test_questions": (
+        "qns_id:i test_id:i qns_desc option1 option2 option3 option4 answer_key pos_mark qns_type "
+        "created_by:i created_on"
+    ),
+    "test_mapping": (
+        "pk_id:i test_id:i student_id:i batch_id:i s_datetime e_datetime status:i created_by:i "
+        "created_on"
+    ),
+    "student_test_response": (
+        "pk_id:i student_id:i qns_id:i response marks created_on"
+    ),
 }

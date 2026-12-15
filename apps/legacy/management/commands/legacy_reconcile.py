@@ -11,7 +11,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db.models import Count
 
-from apps.academics.models import Attendance
+from apps.academics.models import AssignmentSubmission, Attendance, MarksEntry
 from apps.admissions.models import Enrollment
 from apps.fees.models import Concession, FeeReceipt, Installment
 from apps.legacy.importer import timetable
@@ -22,7 +22,12 @@ TABLES = (("emp_master", "pk_id"), ("users", "user_id"), ("batch_master", "batch
           ("extradata", "pkid"), ("student_remarks", "pkid"),
           ("student_enrollmentdata", "enrollment_id"), ("student_installment", "installment_id"),
           ("student_concession", "pk_id"), ("feecollection", "pkid"),
-          ("feecollection_penalty", "pkid"), ("appln_feecollection", "pkid"), ("timetable_pub", "pk_id"))
+          ("feecollection_penalty", "pkid"), ("appln_feecollection", "pkid"), ("timetable_pub", "pk_id"),
+          ("marksentry", "pkid"), ("assignment_master", "assignment_id"),
+          ("assignment_studentmarks", "pk_id"), ("courseware_master", "ctopic_id"),
+          ("courseware_attachment", "pk_id"), ("courseware_mapping", "pk_id"),
+          ("test_master", "test_id"), ("test_questions", "qns_id"), ("test_mapping", "pk_id"),
+          ("student_test_response", "pk_id"))
 
 
 class Command(BaseCommand):
@@ -53,6 +58,7 @@ class Command(BaseCommand):
                        else " active", "status")
 
         self.attendance()
+        self.points()
         path = self.plans(Path(report_dir))
         say(f"\nFee plan against installments, per enrolment: {path}")
         say("RESULT: " + ("everything imported agrees" if not self.bad
@@ -93,6 +99,21 @@ class Command(BaseCommand):
             self.stdout.write(f"{k:40}{old[k]:>16,}{new[k]:>16,}{new[k] - old[k]:>8,}")
         for k, n in sorted(left_out.items()):
             self.stdout.write(f"{'left out: ' + k:40}{n:>16,}")
+
+    def points(self):
+        self.stdout.write(f"\n{'Marks, sum of all points':40}{'Old':>16}{'New':>16}{'Diff':>8}")
+        for label, table, key, old, model, new, only in (
+                ("Internal (IA)", "marksentry", "pkid", "iamarks", MarksEntry, "ia_marks", ""),
+                ("External (EA)", "marksentry", "pkid", "eamarks", MarksEntry, "ea_marks", ""),
+                ("Assignments", "assignment_studentmarks", "pk_id", "marks",
+                 AssignmentSubmission, "grade", "WHERE status = 2")):
+            known = self.ctx.map(table)
+            was = sum(money(r["v"]) for r in rows(
+                f"SELECT {key} AS k, {old} AS v FROM {table} {only}") if r["k"] in known)
+            ids = set(known.values())
+            now = sum(v or 0 for pk, v in model.objects.values_list("pk", new) if pk in ids)
+            self.bad += was != now
+            self.stdout.write(f"{label:40}{was:>16,.0f}{now:>16,.0f}{now - was:>8,.0f}")
 
     def plans(self, folder):
         """The new ERP charges the sum of the installments. Lists every

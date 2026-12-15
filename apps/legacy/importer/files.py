@@ -4,20 +4,37 @@ records that already
 have their file are skipped unless the old file was replaced since."""
 
 import re
+import shutil
 from pathlib import Path
 
+from django.conf import settings
 from django.core.files import File
+from django.core.management.base import CommandError
+
+from apps.academics.models import Assignment, AssignmentSubmission
 
 from apps.admissions.models import Student, StudentDocument
 from apps.common.file_validation import (
-    OFFICE_MIMES, PHOTO_OR_PDF_MIMES, PILLOW_IMAGE_MIMES, detect_mime,
+    DANGEROUS_MIMES, OFFICE_MIMES, PHOTO_OR_PDF_MIMES, PILLOW_IMAGE_MIMES, detect_mime,
 )
+from apps.courseware.models import CoursewareAttachment
 from apps.employees.models import Employee
 
 from .base import rows, text
 from .students import DOC_TABLES
 
 DOC_TYPES = PHOTO_OR_PDF_MIMES | OFFICE_MIMES
+#: The client wants every old file kept (2026-12-05), so for these folders
+#: any type passes except what a browser or server could run.
+KEEP_ALL = (("assignment_master", "assignment_id", Assignment, "attachment", "assessments"),
+            ("assignment_studentmarks", "pk_id", AssignmentSubmission, "file",
+             "student_assessments"),
+            ("courseware_attachment", "pk_id", CoursewareAttachment, "file", "courseware"))
+REFUSED = DANGEROUS_MIMES | {"application/x-empty", "inode/x-empty", "text/xml"}
+REFUSED_ENDINGS = {".php", ".phtml", ".phar", ".html", ".htm", ".xhtml", ".shtml", ".svg", ".js",
+                   ".mjs", ".xml", ".exe", ".msi", ".bat", ".cmd", ".com", ".sh", ".scr", ".jar",
+                   ".apk", ".py", ".cgi", ".pl"}
+SPARE = 10 * 1024 ** 3               # free disk that must remain
 
 
 def run(ctx):
@@ -34,6 +51,11 @@ def run(ctx):
         path = {r["pkid"]: text(r["path"]) for r in rows(f"SELECT pkid, path FROM {table}")}
         jobs = [(k, v, path.get(k)) for k, v in ctx.map(table).items() if path.get(k)]
         copy(ctx, table, StudentDocument, "file", root / "student_docs", jobs, DOC_TYPES)
+    for table, key, model, field, folder in KEEP_ALL:
+        path = {r["k"]: text(r["attachment"])
+                for r in rows(f"SELECT {key} AS k, attachment FROM {table}")}
+        jobs = [(k, v, path[k]) for k, v in ctx.map(table).items() if path.get(k)]
+        copy(ctx, table, model, field, root / folder, jobs, None)
 
 
 def copy(ctx, table, model, field, folder, jobs, allowed, optional=False):
@@ -45,7 +67,17 @@ def copy(ctx, table, model, field, folder, jobs, allowed, optional=False):
         return
     done = set(manager.exclude(**{field: ""}).exclude(**{f"{field}__isnull": True})
                .values_list("pk", flat=True))
-    marks, seen = ctx.marks(table, "file"), {}
+    need = sum(have[n].stat().st_size for _, pk, w in jobs if pk not in done
+               and (n := re.split(r"[\\/]", w)[-1].casefold()) in have)
+    Path(settings.MEDIA_ROOT).mkdir(parents=True, exist_ok=True)
+    free = shutil.disk_usage(settings.MEDIA_ROOT).free
+    if free - need < SPARE:
+        raise CommandError(f"Not enough disk space for {folder.name}: {need / 1e9:.1f} GB needed, "
+                           f"{free / 1e9:.1f} GB free. The data itself is saved; repeat the step "
+                           "`files` when there is room.")
+    if need > 1e9:
+        ctx.log(f"  {folder.name}: {need / 1e9:.1f} GB to copy ...")
+    marks, seen, size = ctx.marks(table, "file"), {}, 0
     for old, pk, wanted in sorted(jobs, key=lambda j: j[0]):
         name = re.split(r"[\\/]", wanted)[-1]
         source = have.get(name.casefold())
@@ -64,7 +96,8 @@ def copy(ctx, table, model, field, folder, jobs, allowed, optional=False):
             continue
         with open(source, "rb") as fh:
             kind = detect_mime(fh)
-            if kind not in allowed:
+            if kind not in allowed if allowed is not None else \
+                    kind in REFUSED or not info.st_size or source.suffix.lower() in REFUSED_ENDINGS:
                 ctx.warn(table, old, "File not copied: type not allowed", f"{name} ({kind})")
                 continue
             holder = model(pk=pk)
@@ -72,8 +105,10 @@ def copy(ctx, table, model, field, folder, jobs, allowed, optional=False):
         # update(): no signals, no audit entry
         manager.filter(pk=pk).update(**{field: getattr(holder, field).name})
         ctx.stats[f"{table} files: copied"] += 1
-        seen[old] = mark
+        seen[old], size = mark, size + info.st_size
         if len(seen) >= 200:
+            if need > 1e9:
+                ctx.log(f"    {size / 1e9:.1f} GB")
             ctx.set_marks(table, "file", seen)
             seen = {}
     ctx.set_marks(table, "file", seen)
