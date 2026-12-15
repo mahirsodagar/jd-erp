@@ -208,3 +208,25 @@ Step `leads` (`apps/legacy/importer/leads.py`): `leads`, `lead_followup`, `lead_
 - `escalate_overdue_hot_leads` is not in the crontab. Keep it so: thousands of old Hot follow-ups are overdue and each would be mailed to the managers.
 - Editing a lead whose course is not offered at its campus asks for another course (existing rule of the edit page).
 - `legacy_reconcile` compares the number of leads per status.
+
+## 15. Stage 5: leaves, daily reports and the rest (2026-12-15)
+
+Step `records` (`apps/legacy/importer/records.py`). This is the last import stage.
+
+| Old table | Rule |
+|---|---|
+| `emp_leaves_apply` | Approved and rejected → history. Pending → only with a start date from today (or `LEGACY_CUTOVER_DATE`) on; the rest is in the Legacy Archive. Leave types are matched to the ones here. The old ERP did not store who decided, so "approved by" stays empty |
+| `student_leaves` | Same rule for pending ones |
+| `emp_relieving` | Status = number of levels that approved; 4 = completed. No letter numbers: the old ERP had none. The employee's status is not changed; anyone relieved there and Active here is listed |
+| `task_master` | Same name for the same person twice gets a suffix. Names over 200 characters continue in the description |
+| `faculty_daily_report` | One row per teacher and day. Type 3 (Seminar) → Others. Hours were free text: "2:30", "2 hrs", "45 min" are read, anything else stays as text in the description |
+| `admin_daily_report` | One row per person and day |
+| `awards_portfolio` | Closing report of the batch |
+| `instur_program_sem_sub` | Curriculum mapping (which teacher has which subject) |
+
+- If somebody already wrote a daily report in the new ERP for the same day, that one stays and the old one is listed as rejected.
+- Comp-off: the old ERP has no record of earned days (`emp_compoff_apply` is empty), so the informational comp-off balance shows minus for staff who took comp-off leave. It blocks nothing.
+- Leave allocations (`emp_leave_master`) are empty in the old ERP. HR enters them here; imported leaves inside the allocation period are then counted as taken.
+- Empty in the old ERP, nothing to import: comp-off applications, student requests, penalty receipts, mentoring, payroll.
+- Not imported: `concession_docs` (2 files; concessions have no file field here), `student_sem_map`.
+- `legacy_reconcile` compares report days, report hours and approved leave days.

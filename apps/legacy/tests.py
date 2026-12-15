@@ -3,7 +3,7 @@ the test database and imported. `rows()` is pointed at that database."""
 
 import os
 import tempfile
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
@@ -15,23 +15,28 @@ from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, override_settings
 
 from apps.academics.models import (
-    Assignment, AssignmentSubmission, Attendance, MarksEntry, ScheduleSlot, TestAttempt,
-    TestQuestion,
+    Assignment, AssignmentSubmission, Attendance, ClosingAward, MarksEntry, ScheduleSlot,
+    TestAttempt, TestQuestion,
 )
 from apps.accounts.models import User
 from apps.admissions.models import Enrollment, Student, StudentDocument
+from apps.audit_reports.models import AdminDailyReport, FacultyDailyReport
 from apps.courseware.models import CoursewareAttachment, CoursewareMapping, CoursewareTopic
 from apps.employees.models import Department, Designation, Employee, Holiday
 from apps.fees.models import Concession, FeeReceipt, Installment
 from apps.fees.services.balance import enrollment_balance
 from apps.fees.services.receipt_no import generate_receipt_no
 from apps.leads.models import Lead, LeadFollowup, LeadStatusHistory, LeadUtm
+from apps.leaves.models import LeaveApplication, LeaveType
 from apps.master.models import (
-    AcademicYear, Batch, Campus, City, FeeTemplate, Institute, LeadSource, Program, State, Subject,
-    TimeSlot,
+    AcademicYear, Batch, Campus, City, CurriculumMapping, FeeTemplate, Institute, LeadSource,
+    Program, State, Subject, TimeSlot,
 )
+from apps.relieving.models import RelievingApplication
+from apps.student_leaves.models import StudentLeaveApplication
+from apps.tasks.models import Task
 
-from .importer import base, leads
+from .importer import base, leads, records
 from .models import LegacyMap
 from .tests_schema import TABLES
 
@@ -899,6 +904,115 @@ class LeadTests(ImportCase):
         self.run_import()
         self.assertEqual(self.lead(100).created_at.isoformat(), "2025-01-01T04:30:00+00:00")
         self.assertEqual(self.lead(2).created_at.isoformat(), "2025-01-01T04:30:00+00:00")
+
+
+class RecordTests(ImportCase):
+    @classmethod
+    def legacy(cls):
+        super().legacy()
+        LeaveType.objects.create(code="001", name="casual leave", category="LEAVE")
+        soon, past = date.today() + timedelta(days=20), "2025-03-03"
+        for i, name in ((1, "Casual Leave"), (7, "Permission")):
+            put("leave_types", leave_type_id=i, leave_type_name=name)
+
+        def leave(pk, status, start, **kw):
+            put("emp_leaves_apply", **{**dict(
+                pkid=pk, emp_id="100", leave_fdate=start, leave_tdate=start,
+                leave_fdate_session=1, leave_count="0.5", leave_type=1, leave_status=status,
+                applied_on="2025-03-01 10:00:00", approved_on="2025-03-02 10:00:00",
+                manager_mail="Boss@x.in", other_mail="a@x.in, b@x.in"), **kw})
+
+        leave(1, 2, past)
+        leave(2, 1, past)                                       # never decided
+        leave(3, 1, str(soon), leave_tdate=str(soon + timedelta(days=1)), leave_count="2",
+              leave_fdate_session=2)
+        leave(4, 3, past, leave_type=7, leave_fdate_session=4, leave_count="")
+        leave(5, 2, past, emp_id="999")
+        for pk, status, start in ((1, 2, past), (2, 1, past), (3, 1, str(soon))):
+            put("student_leaves", pk_id=pk, student_id=1, leave_date=start, status=status,
+                leave_edate="0000-00-00", student_remarks="Fever", batch_mentor="m@x.in",
+                othermail_1="o@x.in", created_on="2025-03-01 10:00:00")
+        put("emp_relieving", pkid=1, emp_pkid=101, remarks="Moving", last_working_date="2025-05-31",
+            rltype=1, status=4, created_on="2025-05-01 10:00:00",
+            **{f"manager_{n}": "asha@x.in" for n in (1, 2, 3, 4)},
+            **{f"created_{n}": f"2025-05-0{n} 10:00:00" for n in (1, 2, 3, 4)})
+        put("emp_relieving", pkid=2, emp_pkid=100, last_working_date="2026-05-31", rltype=1,
+            status=1, manager_1="x@x.in", manager_2="asha@x.in", created_on="2026-05-01 10:00:00")
+        for pk, name, done in ((1, "Call parents", 1), (2, "Call parents", 0), (3, "T" * 250, 0)):
+            put("task_master", pkid=pk, task_name=name, task_assign=10, task_enddate="2025-06-01",
+                status=done, created_by=11, created_on="2025-05-01 10:00:00")
+        for pk, kind, about, spent in (
+                (1, 1, "Classes", "2:30"), (2, 2, "Meeting", "1 hr"), (3, 3, "Seminar", "half day"),
+                (4, 1, "Classes", "2.5"), (5, 1, "", "")):
+            put("faculty_daily_report", pkid=pk, fdid=kind, rep_description=about, rep_hour=spent,
+                faculty_id=10, rep_date="2025-07-10" if pk < 5 else "2025-07-11",
+                created_on="2025-07-10 18:00:00")
+        put("admin_daily_report", pkid=1, user_id=11, rep_date="2025-07-10", slot1="Calls",
+            created_on="2025-07-10 18:00:00")
+        put("awards_portfolio", pkid=1, studentid=1, batchid=1, awards="Best in show")
+        for pk, teacher, subject in ((1, 10, 1), (2, 10, 1), (3, 404, 1)):
+            put("instur_program_sem_sub", pk_id=pk, instur_id=teacher, program_id=65, sem_id=1,
+                sub_id=subject)
+
+    def of(self, model, table, old):
+        return model.objects.get(pk=LegacyMap.objects.get(table=table, legacy_id=old).new_id)
+
+    def test_records(self):
+        out = self.run_import()
+        one, soon, short = (self.of(LeaveApplication, "emp_leaves_apply", n) for n in (1, 3, 4))
+        self.assertEqual((one.employee, one.leave_type.code, one.count, one.status,
+                          one.manager_email, one.cc_emails),
+                         (self.asha, "001", Decimal("0.5"), 2, "boss@x.in", "a@x.in, b@x.in"))
+        self.assertEqual(one.applied_on.isoformat(), "2025-03-01T04:30:00+00:00")
+        self.assertEqual((soon.status, soon.count, soon.decided_on), (1, 2, None))
+        self.assertEqual((short.leave_type.code, short.count, short.from_session),
+                         ("PERMISSION", Decimal("0.5"), 4))
+        self.assertEqual(LeaveApplication.objects.count(), 3)
+        self.assertEqual(
+            list(StudentLeaveApplication.objects.order_by("id").values_list("status", flat=True)),
+            ["APPROVED", "SUBMITTED"])
+
+        gone, still = (self.of(RelievingApplication, "emp_relieving", n) for n in (1, 2))
+        self.assertEqual((gone.status, gone.approvals.filter(status="APPROVED").count()),
+                         ("COMPLETED", 4))
+        self.assertEqual((still.status, list(still.approvals.values_list("status", "approver"))),
+                         ("IN_REVIEW", [("APPROVED", None), ("PENDING", self.asha.pk),
+                                        ("PENDING", None), ("PENDING", None)]))
+        self.assertEqual(
+            sorted(len(n) for n in Task.objects.values_list("name", flat=True)), [12, 14, 200])
+        r = FacultyDailyReport.objects.get()
+        self.assertEqual((r.faculty, r.academic_description, r.academic_hours,
+                          r.non_academic_hours, r.others_hours),
+                         (self.asha, "Classes", Decimal("2.5"), 1, 0))
+        self.assertEqual(r.others_description, "Seminar\n(Hours as entered: half day)")
+        self.assertEqual(AdminDailyReport.objects.get().slot1, "Calls")
+        self.assertEqual(ClosingAward.objects.get().awards, "Best in show")
+        self.assertEqual(CurriculumMapping.objects.get().instructor, self.asha)
+        self.assertEqual(len(mail.outbox), 0)
+        self.assertIn("emp_leaves_apply left out: never decided, date has passed", out)
+        self.assertIn("everything imported agrees", self.run_import(command="legacy_reconcile"))
+
+    def test_second_import(self):
+        self.run_import()
+        self.assertIn("Changed since the last import: 0\n", self.run_import())
+        AdminDailyReport.objects.create(user=self.staff_login, rep_date=date(2025, 7, 12))
+        with connection.cursor() as c:
+            c.execute("UPDATE emp_leaves_apply SET leave_status='2' WHERE pkid=3")
+            c.execute("UPDATE faculty_daily_report SET rep_hour='3' WHERE pkid IN (1, 4)")
+            c.execute("UPDATE emp_relieving SET status=2 WHERE pkid=2")
+            put("admin_daily_report", pkid=2, user_id=10, rep_date="2025-07-12", slot1="Old")
+            put("admin_daily_report", pkid=3, user_id=11, rep_date="2025-07-10", slot2="More")
+        # leave, report, level 2 of the relieving, admin report
+        self.assertIn("Changed since the last import: 4\n", self.run_import())
+        self.assertEqual(self.of(LeaveApplication, "emp_leaves_apply", 3).status, 2)
+        self.assertEqual(FacultyDailyReport.objects.get().academic_hours, 3)
+        self.assertEqual(self.of(AdminDailyReport, "admin_daily_report", 1).slot2, "More")
+        self.assertIn("A report for this day was written here", self.report())
+
+    def test_hours(self):
+        for raw, want in (("2", "2"), ("2.5 hrs", "2.5"), ("1:30", "1.5"), ("45 min", "0.8"),
+                          ("2 hrs 30 mins", "2.5"), ("", "0"), ("NA", None), ("930", None)):
+            self.assertEqual(records.hours(raw), want and Decimal(want), raw)
 
 
 class CleaningTests(TestCase):

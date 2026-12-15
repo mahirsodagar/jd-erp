@@ -185,4 +185,38 @@ TABLES = {
     "lead_activity": (
         "pkid:i lead_id:i activity_remarks created_by:i created_on"
     ),
+    "instur_program_sem_sub": (
+        "pk_id:i instur_id:i program_id:i sem_id:i sub_id:i entry_uid:i entry_date"
+    ),
+    "leave_types": (
+        "leave_type_id:i leave_type_name leave_type_shortname"
+    ),
+    "emp_leaves_apply": (
+        "pkid:i emp_id leave_fdate leave_fdate_session:i leave_tdate leave_count leave_type:i "
+        "applied_on emp_leave_remarks approved_by manager_mail other_mail "
+        "approver_leave_remarks approved_on leave_status"
+    ),
+    "student_leaves": (
+        "pk_id:i student_id:i leave_date leave_edate student_remarks batch_mentor "
+        "module_mentor othermail_1 othermail_2 approver_id:i approver_remarks "
+        "approver_datetime status:i created_on"
+    ),
+    "emp_relieving": (
+        "pkid:i emp_pkid:i remarks last_working_date rltype:i manager_1 remarks_1 created_1 "
+        "manager_2 remarks_2 created_2 manager_3 remarks_3 created_3 manager_4 remarks_4 "
+        "created_4 status:i created_on"
+    ),
+    "task_master": (
+        "pkid:i task_name task_remarks task_assign:i task_assign_remarks task_complete_date "
+        "task_enddate status:i created_by:i created_on"
+    ),
+    "faculty_daily_report": (
+        "pkid:i fdid:i rep_description faculty_id:i rep_date rep_hour created_on"
+    ),
+    "admin_daily_report": (
+        "pkid:i user_id:i rep_date slot1 slot2 created_on"
+    ),
+    "awards_portfolio": (
+        "pkid:i studentid:i batchid:i awards portfolio remarks created_by:i created_on"
+    ),
 }

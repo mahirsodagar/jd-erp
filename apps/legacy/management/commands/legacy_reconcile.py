@@ -13,9 +13,11 @@ from django.db.models import Count
 
 from apps.academics.models import AssignmentSubmission, Attendance, MarksEntry
 from apps.admissions.models import Enrollment
+from apps.audit_reports.models import FacultyDailyReport
 from apps.fees.models import Concession, FeeReceipt, Installment
 from apps.leads.models import Lead
-from apps.legacy.importer import leads, timetable
+from apps.leaves.models import LeaveApplication
+from apps.legacy.importer import leads, records, timetable
 from apps.legacy.importer.base import Context, money, num, rows
 
 TABLES = (("emp_master", "pk_id"), ("users", "user_id"), ("batch_master", "batch_id"),
@@ -29,7 +31,9 @@ TABLES = (("emp_master", "pk_id"), ("users", "user_id"), ("batch_master", "batch
           ("courseware_attachment", "pk_id"), ("courseware_mapping", "pk_id"),
           ("test_master", "test_id"), ("test_questions", "qns_id"), ("test_mapping", "pk_id"),
           ("student_test_response", "pk_id"), ("leads", "pkid"), ("lead_followup", "pkid"),
-          ("lead_activity", "pkid"))
+          ("lead_activity", "pkid"), ("instur_program_sem_sub", "pk_id"),
+          ("emp_leaves_apply", "pkid"), ("student_leaves", "pk_id"), ("emp_relieving", "pkid"),
+          ("task_master", "pkid"), ("admin_daily_report", "pkid"), ("awards_portfolio", "pkid"))
 
 
 class Command(BaseCommand):
@@ -62,6 +66,7 @@ class Command(BaseCommand):
         self.attendance()
         self.points()
         self.leads()
+        self.records()
         path = self.plans(Path(report_dir))
         say(f"\nFee plan against installments, per enrolment: {path}")
         say("RESULT: " + ("everything imported agrees" if not self.bad
@@ -129,6 +134,27 @@ class Command(BaseCommand):
         for k in sorted(set(old) | set(new)):
             self.bad += old[k] != new[k]
             self.stdout.write(f"{k:40}{old[k]:>16,}{new[k]:>16,}{new[k] - old[k]:>8,}")
+
+    def records(self):
+        ctx, kinds = self.ctx, ("academic_hours", "non_academic_hours", "others_hours")
+        known = ctx.map("faculty_daily_report")
+        was = [o for k, o in records.faculty_days(ctx).items() if k in known]
+        ids = set(known.values())
+        now = [h for pk, *h in FacultyDailyReport.objects.values_list("pk", *kinds) if pk in ids]
+        table = ctx.map("emp_leaves_apply")
+        days = sum(records.leave_span(r)[2] for r in rows(
+            "SELECT * FROM emp_leaves_apply WHERE leave_status = 2") if r["pkid"] in table)
+        ids = set(table.values())
+        new_days = sum(n for pk, n in LeaveApplication.objects.filter(status=2)
+                       .values_list("pk", "count") if pk in ids)
+        self.stdout.write(f"\n{'Daily reports and leaves':40}{'Old':>16}{'New':>16}{'Diff':>8}")
+        for label, a, b in (
+                ("Faculty report days", len(was), len(now)),
+                ("Faculty report hours", sum(getattr(o, f) for o in was for f in kinds),
+                 sum(map(sum, now))),
+                ("Approved staff leave, days", days, new_days)):
+            self.bad += a != b
+            self.stdout.write(f"{label:40}{a:>16,}{b:>16,}{b - a:>8,}")
 
     def plans(self, folder):
         """The new ERP charges the sum of the installments. Lists every

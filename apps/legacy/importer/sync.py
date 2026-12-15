@@ -24,7 +24,11 @@ TABLES = (("batch_master", "batch_id"), ("subject_master", "subject_id"), ("fee_
           ("courseware_attachment", "pk_id"), ("courseware_mapping", "pk_id"),
           ("test_master", "test_id"), ("test_questions", "qns_id"), ("test_mapping", "pk_id"),
           ("student_test_response", "pk_id"), ("leads", "pkid"), ("leads_utm", "pkid"),
-          ("lead_followup", "pkid"), ("lead_activity", "pkid"))
+          ("lead_followup", "pkid"), ("lead_activity", "pkid"),
+          ("instur_program_sem_sub", "pk_id"), ("emp_leaves_apply", "pkid"),
+          ("student_leaves", "pk_id"), ("emp_relieving", "pkid"), ("task_master", "pkid"),
+          ("faculty_daily_report", "pkid"), ("admin_daily_report", "pkid"),
+          ("awards_portfolio", "pkid"))
 #: Our own names for a second record made from one old row.
 READ_FROM = {"leads_utm": "leads"}
 
