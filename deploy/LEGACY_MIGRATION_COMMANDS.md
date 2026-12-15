@@ -188,13 +188,36 @@ Stage 1 (now): campuses, programs, batches, subjects, staff, students, logins, f
 
 Your module owners then check their data in https://erp.dkul.in. Rehearsals repeat until two run clean with no manual fixes.
 
-## 8. Session 3 – cutover
+## 7b. Bringing in later changes (staff keep working in the old ERP)
+
+The old ERP stays in use during the test weeks. The database of the new ERP is **not** emptied again. A repeated import adds new rows and updates only the fields that changed in the old ERP; settings, roles and other work done in the new ERP stay. If the same field changed in both, the old ERP wins.
+
+**While testing, the installment reminder must be off on the new VPS.** It would send SMS and e-mail to real students and parents. `crontab -u www-data -l | grep notify_installments_due` must show the line starting with `#`. Turn it on again on the final day (section 8).
+
+**Once, after deploying this version and before the next `legacy-fetch.sh`** – remembers what the old ERP looked like at the first import:
+```bash
+systemctl stop jd-erp.service
+$A legacy_import all --report-dir $R             # "first fingerprint" counts, "Changed since the last import: 0"
+systemctl start jd-erp.service
+```
+Every later refresh (as often as you like, and on the final day after staff stop entering data in the old ERP):
+```bash
+bash /home/mahir/deploy/legacy-fetch.sh          # fresh copy; only new or changed files are downloaded
+systemctl stop jd-erp.service
+$A legacy_import all --dry-run --report-dir $R   # trial
+$A legacy_import all --report-dir $R
+$A legacy_reconcile --report-dir $R
+systemctl start jd-erp.service
+```
+Records deleted in the old ERP are only listed ("Deleted in the old ERP; still here"). After checking the list, repeat the import with `--remove-deleted` to remove them here too. One that other records depend on is never removed. Until then `legacy_reconcile` can show a difference for them.
+
+## 8. Session 3 – final day
 
 | Step | Who | Action | Rollback |
 |---|---|---|---|
 | T-1 d | you | Tell staff the legacy ERP stops being used at T0. This is an instruction to staff only; the server is not changed | – |
 | T0 | you | Staff stop entering data in the legacy ERP | – |
-| T0 | both | Section 7 commands. The refresh picks up everything up to T0 | Staff keep using the legacy ERP, which is unchanged |
+| T0 | both | Section 7b commands (the database is not emptied). The refresh picks up everything up to T0 | Staff keep using the legacy ERP, which is unchanged |
 | T0+2 h | both | phpMyAdmin check (4.3) gives `differences: 0`; module owners confirm `legacy_reconcile` | same |
 | T0+2.5 h | both | Live settings in `.env` (mail, SMS, WhatsApp, payment gateways). Remove `SECURE_COOKIES=False` and the IP entry. Turn on the crontab jobs. Re-register the payment and website-lead webhooks. `systemctl restart jd-erp.service` | same |
 | T0+3 h | both | Smoke checks (MIGRATION_AND_ROLLBACK_PLAN.md §6) | same |

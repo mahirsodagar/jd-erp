@@ -110,4 +110,21 @@ TABLES = {
         "SGST:i IGST:i receipt_amount:i receipt_date Payment_mode:i instrument_ref_no "
         "instrument_date Bank_name receipt_status:i pdf entry_user_id:i entry_date"
     ),
+    "timetable_slots": (
+        "slot_id:i acad_year:i fromTime toTime slot_title is_active:i"
+    ),
+    "classroom_master": (
+        "classroom_id:i classroom_name campus_id:i"
+    ),
+    "holiday_calender_master": (
+        "pkid:i holiday_date holiday_name holiday_type campus_id:i"
+    ),
+    "timetable_pub": (
+        "pk_id:i batch_id:i slot_id:i sub_id:i instur_id:i day_id:i attendance_date "
+        "classroom_id:i att_type:i att_status:i freeze_status:i updated_by:i updated_on "
+        "remarks entry_date entry_uid:i"
+    ),
+    "attendance_master": (
+        "pkid:i student_id tt_pub_slotid attendance created_on created_by"
+    ),
 }

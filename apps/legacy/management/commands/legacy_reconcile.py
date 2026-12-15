@@ -2,16 +2,19 @@
 or listed as rejected, and the money must agree to the rupee."""
 
 import csv
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
+from django.db.models import Count
 
+from apps.academics.models import Attendance
 from apps.admissions.models import Enrollment
 from apps.fees.models import Concession, FeeReceipt, Installment
+from apps.legacy.importer import timetable
 from apps.legacy.importer.base import Context, money, num, rows
 
 TABLES = (("emp_master", "pk_id"), ("users", "user_id"), ("batch_master", "batch_id"),
@@ -19,7 +22,7 @@ TABLES = (("emp_master", "pk_id"), ("users", "user_id"), ("batch_master", "batch
           ("extradata", "pkid"), ("student_remarks", "pkid"),
           ("student_enrollmentdata", "enrollment_id"), ("student_installment", "installment_id"),
           ("student_concession", "pk_id"), ("feecollection", "pkid"),
-          ("feecollection_penalty", "pkid"), ("appln_feecollection", "pkid"))
+          ("feecollection_penalty", "pkid"), ("appln_feecollection", "pkid"), ("timetable_pub", "pk_id"))
 
 
 class Command(BaseCommand):
@@ -49,6 +52,7 @@ class Command(BaseCommand):
                        "receipt_status", lambda o: " cancelled" if o["status"] == "CANCELLED"
                        else " active", "status")
 
+        self.attendance()
         path = self.plans(Path(report_dir))
         say(f"\nFee plan against installments, per enrolment: {path}")
         say("RESULT: " + ("everything imported agrees" if not self.bad
@@ -74,6 +78,21 @@ class Command(BaseCommand):
             self.bad += bool(diff)
             self.stdout.write(f"{label + k:40}{everything[k]:>16,.0f}{imported[k]:>16,.0f}"
                               f"{new[k]:>16,.0f}{diff:>8,.0f}")
+
+    def attendance(self):
+        ours, left_out = set(self.ctx.map("timetable_pub").values()), Counter()
+        old = Counter(st for _, _, st, _ in timetable.wanted(self.ctx, left_out))
+        new = Counter()
+        for r in Attendance.objects.order_by().values("schedule_slot_id", "status") \
+                .annotate(n=Count("id")).iterator():
+            if r["schedule_slot_id"] in ours:
+                new[r["status"]] += r["n"]
+        self.stdout.write(f"\n{'Attendance':40}{'Old':>16}{'New':>16}{'Diff':>8}")
+        for k in sorted(set(old) | set(new)):
+            self.bad += old[k] != new[k]
+            self.stdout.write(f"{k:40}{old[k]:>16,}{new[k]:>16,}{new[k] - old[k]:>8,}")
+        for k, n in sorted(left_out.items()):
+            self.stdout.write(f"{'left out: ' + k:40}{n:>16,}")
 
     def plans(self, folder):
         """The new ERP charges the sum of the installments. Lists every

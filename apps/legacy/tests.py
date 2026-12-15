@@ -10,17 +10,19 @@ from unittest.mock import patch
 
 from django.core import mail
 from django.core.management import call_command
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, override_settings
 
+from apps.academics.models import Attendance, ScheduleSlot
 from apps.accounts.models import User
 from apps.admissions.models import Enrollment, Student, StudentDocument
-from apps.employees.models import Department, Designation, Employee
+from apps.employees.models import Department, Designation, Employee, Holiday
 from apps.fees.models import Concession, FeeReceipt, Installment
 from apps.fees.services.balance import enrollment_balance
 from apps.fees.services.receipt_no import generate_receipt_no
 from apps.master.models import (
     AcademicYear, Batch, Campus, City, FeeTemplate, Institute, Program, State, Subject,
+    TimeSlot,
 )
 
 from .importer import base
@@ -171,6 +173,32 @@ class ImportCase(TestCase):
         for pk, s in ((1, 1), (2, 4)):
             receipt("appln_feecollection", pkid=pk, student_id=s, receipt_no=f"JD000{pk}-2025",
                     receipt_amount=1500, basic_fee=1500, CGST=0, SGST=0)
+
+        for i, title, a, b in ((1, "9:30 AM-11:30 AM", "09:30:00", "11:30:00"),
+                               (2, "9:30 AM-11:30 AM", "09:30:00", "11:30:00"),
+                               (3, "2:15 PM-4:15 PM", "15:00:00", "16:00:00")):
+            put("timetable_slots", slot_id=i, acad_year=25, slot_title=title, fromTime=a, toTime=b,
+                is_active=1)
+        put("classroom_master", classroom_id=1, classroom_name="Draping Lab", campus_id=1)
+        for i in (1, 2):
+            put("holiday_calender_master", pkid=i, holiday_date="2025-08-15", campus_id=1,
+                holiday_name="Independence Day")
+
+        def held(pk, **kw):
+            put("timetable_pub", **{**dict(
+                pk_id=pk, batch_id=1, slot_id=1, sub_id=1, instur_id=10, classroom_id=1,
+                attendance_date="2025-07-10", att_status=1, freeze_status=0, entry_uid=10,
+                entry_date="2025-07-01 09:00:00"), **kw})
+
+        held(1)
+        held(2, batch_id=4, slot_id=2)                        # same teacher, same time
+        held(3, slot_id=3, remarks="Rain")                    # holiday
+        held(4, sub_id=77)                                    # subject was deleted
+        held(5, attendance_date="2025-07-11", att_status=0, freeze_status=1)
+        for i, s, t, a in ((1, 1, 1, "P"), (2, 7, 1, "A"), (3, 1, 2, "L"), (4, 1, 3, "H"),
+                           (5, 1, 4, "P"), (6, 99, 1, "P"), (7, 7, 1, "P"), (8, 1, 88, "P")):
+            put("attendance_master", pkid=i, student_id=str(s), tt_pub_slotid=str(t), attendance=a,
+                created_on="2025-07-10 11:00:00", created_by="10")
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -376,6 +404,218 @@ class ImportTests(ImportCase):
                              (False, "OTHER", "Transfer Certificate", "(result: 8 CGPA)"))
             self.assertEqual(len([p for p in (self.tmp / "media").rglob("*") if p.is_file()]), 2)
         self.assertIn("type not allowed", self.report())
+
+    # -- the second import, a week later
+    def old(self, sql):
+        with connection.cursor() as c:
+            c.execute(sql)
+
+    def test_repeat_changes_nothing(self):
+        self.run_import()
+        out = self.run_import()
+        self.assertIn("Changed since the last import: 0", out)
+        self.assertNotIn("first fingerprint", out)
+        self.assertNotIn("No gender", self.report())         # said the first time
+
+    def test_changes_of_the_week(self):
+        self.run_import()
+        nina, omar = self.student(1), self.student(2)
+        # work done here during the test week
+        Student.objects.filter(pk=nina.pk).update(mother_name="Set here", student_mobile="+911")
+        Student.objects.filter(pk=omar.pk).update(institute_email="omar@jdift.in")
+        self.old("UPDATE student_master SET s_mobile='9822222222', s_password='fresh' WHERE pk_id=1")
+        self.old("UPDATE student_master SET father_name='Dad' WHERE pk_id=2")
+        self.old("UPDATE feecollection SET receipt_status=2, remarks='Bounced' WHERE pkid=1")
+        self.old("UPDATE student_concession SET c_status=1 WHERE pk_id=1")
+        # due before the others: every number in the schedule moves
+        put("student_installment", installment_id=9, enrollment_id=2, installment_type="1",
+            installment_date="2025-06-15", installment_amount="1000", created_by=10)
+        self.old("UPDATE student_enrollmentdata SET enrollment_status=2 WHERE enrollment_id=2")
+        put("student_enrollmentdata", enrollment_id=20, student_id=1, acad_year=26, program_id=65,
+            course_id=1, sem_id=4, campus_id=1, batch_id=1, addfee=0, entry_userid=10,
+            enrollment_status=1, entry_date="2020-01-01 10:00:00")
+        self.old("UPDATE appln_feecollection SET receipt_amount=1600, basic_fee=1600 WHERE pkid=1")
+        trial = self.run_import(dry_run=True)
+        self.assertEqual(self.student(1).student_mobile, "+911")
+        out = self.run_import()
+        for text in (trial, out):
+            self.assertIn("Changed since the last import: 9", text)
+        nina, omar = self.student(1), self.student(2)
+        self.assertEqual((nina.student_mobile, nina.mother_name), ("+919822222222", "Set here"))
+        self.assertEqual((omar.father_name, omar.institute_email), ("Dad", "omar@jdift.in"))
+        self.assertTrue(nina.user_account.check_password("fresh"))
+        self.assertEqual((nina.portal_password, nina.user_account.visible_password), ("fresh",) * 2)
+        void = FeeReceipt.objects.get(receipt_no="JDHYD0296-2026")
+        self.assertEqual((void.status, void.cancellation_reason), ("CANCELLED", "Bounced"))
+        self.assertEqual(Concession.objects.get().status, "APPROVED")
+        self.assertEqual([(i.sequence, i.amount) for i in
+                          self.enrolment(2).installments.order_by("sequence")],
+                         [(1, 1000), (2, 50000), (3, 70000), (4, 60000)])
+        self.assertEqual(self.enrolment(2).status, Enrollment.Status.PROMOTED)
+        self.assertEqual(nina.enrollments.order_by("-created_on").first(), self.enrolment(20))
+        app = FeeReceipt.objects.get(receipt_no="JD0001-2025")
+        self.assertEqual((app.amount, app.other_fee.amount), (1600, 1600))
+        self.assertIn("UPDATED,student_master,1,Changed in the old ERP,student_mobile", self.report())
+        self.assertIn("everything imported agrees", self.run_import(command="legacy_reconcile"))
+        self.assertIn("Changed since the last import: 0", self.run_import())
+
+    def test_student_leaves_and_comes_back(self):
+        self.run_import()
+        self.old("UPDATE student_master SET active_status=3 WHERE pk_id=1")
+        self.run_import()
+        nina = self.student(1)
+        self.assertEqual(self.enrolment(2).status, Enrollment.Status.DROPPED)
+        self.assertFalse(nina.user_account.is_active)
+        self.assertEqual(nina.status_changes.count(), 1)
+        self.run_import()
+        self.assertEqual(nina.status_changes.count(), 1)
+        self.old("UPDATE student_master SET active_status=0 WHERE pk_id=1")
+        self.run_import()
+        self.assertEqual(self.enrolment(2).status, Enrollment.Status.ACTIVE)
+        self.assertTrue(self.student(1).user_account.is_active)
+
+    def test_login_name_follows_the_institute_email(self):
+        self.run_import()
+        self.old("UPDATE student_master SET inst_mail='nina@jdift.in' WHERE pk_id=1")
+        self.run_import()
+        u = self.student(1).user_account
+        self.assertEqual((u.username, u.email), ("nina@jdift.in",) * 2)
+        self.assertTrue(u.check_password("pw1"))
+
+    def test_deleted_in_the_old_erp(self):
+        put("subject_master", subject_id=3, subject_name="Spare", program_id=65)
+        self.run_import()
+        for sql in ("extradata WHERE pkid=2", "subject_master WHERE subject_id IN (1, 3)",
+                    "batch_master WHERE batch_id=2", "student_installment WHERE installment_id=2"):
+            self.old(f"DELETE FROM {sql}")
+        put("student_installment", installment_id=9, enrollment_id=2, installment_type="1",
+            installment_date="2025-06-15", installment_amount="1000", created_by=10)
+        self.run_import()                                    # only listed
+        self.assertEqual(self.enrolment(2).installments.count(), 4)
+        self.assertEqual(Subject.objects.count(), 3)
+        self.assertIn("extradata,2,Deleted in the old ERP; still here", self.report())
+        with self.assertRaises(SystemExit):                  # its amount no longer agrees
+            self.run_import(command="legacy_reconcile")
+        self.run_import(remove_deleted=True)
+        # no. 1 has classes, so it stays; no. 3 goes
+        self.assertEqual((Subject.objects.count(), StudentDocument.objects.count()), (2, 1))
+        self.assertEqual([i.sequence for i in self.enrolment(2).installments.order_by("sequence")],
+                         [1, 2, 3])
+        self.assertTrue(FeeReceipt.objects.filter(receipt_no="JDHYD0296-2026").exists())
+        # a batch with an enrolment stays and is named
+        self.assertTrue(Batch.objects.filter(pk=LegacyMap.objects.get(
+            table="batch_master", legacy_id=2).new_id).exists())
+        self.assertIn("other records depend on it", self.report())
+        self.assertIn("everything imported agrees", self.run_import(command="legacy_reconcile"))
+
+    def test_deleted_here_is_imported_again(self):
+        self.run_import()
+        FeeReceipt.objects.filter(receipt_no="JDHYD0296-2026").delete()
+        self.run_import()
+        self.assertTrue(FeeReceipt.objects.filter(receipt_no="JDHYD0296-2026").exists())
+
+    def test_first_run_on_data_without_fingerprints(self):
+        """The import of 2026-12-15 was made before they existed."""
+        self.run_import()
+        LegacyMap.objects.update(prints=None)
+        Student.objects.filter(pk=self.student(1).pk).update(mother_name="Set here")
+        out = self.run_import()
+        self.assertIn("first fingerprint", out)
+        self.assertIn("Changed since the last import: 0", out)
+        self.assertEqual(self.student(1).mother_name, "Set here")
+        self.assertEqual(self.report().count("Differs from the old ERP"), 1)
+        self.old("UPDATE student_master SET s_mobile='9822222222' WHERE pk_id=1")
+        self.run_import()
+        self.assertEqual((self.student(1).mother_name, self.student(1).student_mobile),
+                         ("Set here", "+919822222222"))
+
+    def test_replaced_photo(self):
+        folder = self.tmp / "up" / "student_images"
+        folder.mkdir(parents=True)
+        (folder / "1.jpg").write_bytes(b"\xff\xd8\xff\xe0 one")
+        with override_settings(MEDIA_ROOT=str(self.tmp / "media")):
+            self.run_import(files=str(self.tmp / "up"))
+            LegacyMap.objects.update(prints=None)            # copied before marks existed
+            for data in (b"one", b"a newer one"):
+                (folder / "1.jpg").write_bytes(b"\xff\xd8\xff\xe0 " + data)
+                self.run_import(files=str(self.tmp / "up"))
+            self.assertEqual(self.student(1).photo.read(), b"\xff\xd8\xff\xe0 a newer one")
+
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class TimetableTests(ImportCase):
+    def held(self, old):
+        return ScheduleSlot.objects.get(
+            pk=LegacyMap.objects.get(table="timetable_pub", legacy_id=old).new_id)
+
+    def marks(self):
+        back = dict(LegacyMap.objects.filter(table="timetable_pub")
+                    .values_list("new_id", "legacy_id"))
+        return sorted((back[a.schedule_slot_id], a.student.student_name, a.status)
+                      for a in Attendance.objects.select_related("student"))
+
+    FIRST = [(1, "Nina", "PRESENT"), (1, "Tara", "PRESENT"), (2, "Nina", "LATE")]
+
+    def test_classes(self):
+        self.run_import()
+        a, b, off, later = (self.held(n) for n in (1, 2, 3, 5))
+        self.assertEqual((a.instructor, a.date, a.time_slot), (b.instructor, b.date, b.time_slot))
+        self.assertEqual((a.instructor, a.classroom.code, a.is_elective, a.status, a.imported),
+                         (self.asha, "DRAPING-LAB", True, "SCHEDULED", True))
+        self.assertEqual((a.time_slot.label, str(a.time_slot.start_time), a.created_at.year),
+                         ("9:30 AM - 11:30 AM", "09:30:00", 2025))
+        self.assertEqual((off.status, off.notes, off.time_slot.label),
+                         ("CANCELLED", "Holiday. Rain", "3:00 PM - 4:00 PM"))
+        self.assertEqual((a.attendance_unlocked, later.attendance_unlocked), (False, True))
+        self.assertEqual(TimeSlot.objects.count(), 2)
+        self.assertEqual(Holiday.objects.count(), 1)
+        self.assertIn("timetable_pub,4,Deleted or missing subject", self.report())
+        self.assertIn("1 attendance rows", self.report())
+
+    def test_clash_rules_still_hold_for_new_classes(self):
+        self.run_import()
+        a = self.held(1)
+        kw = dict(batch=a.batch, subject=a.subject, instructor=a.instructor, date=date(2027, 1, 1),
+                  time_slot=a.time_slot)
+        ScheduleSlot.objects.create(**kw)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            ScheduleSlot.objects.create(**kw)
+
+    def test_attendance(self):
+        out = self.run_import()
+        self.assertEqual(self.marks(), self.FIRST)
+        m = Attendance.objects.order_by("pk").first()
+        self.assertEqual((m.marked_by, m.marked_at.isoformat(), m.created_at == m.marked_at),
+                         (self.staff_login, "2025-07-10T05:30:00+00:00", True))
+        for text in ("left out: Holiday", "left out: marked twice", "left out: student missing",
+                     "left out: class missing"):
+            self.assertIn(text, out)
+        self.assertIn("everything imported agrees", self.run_import(command="legacy_reconcile"))
+        # the automatic date fields work normally again
+        n = Attendance.objects.create(schedule_slot=self.held(5), student=m.student, status="ABSENT")
+        self.assertGreater(n.marked_at, m.marked_at)
+
+    def test_changes_of_the_week(self):
+        self.run_import()
+        with connection.cursor() as c:
+            c.execute("DELETE FROM attendance_master WHERE pkid=1")      # marked again
+            c.execute("DELETE FROM attendance_master WHERE pkid=3")      # removed
+            c.execute("UPDATE timetable_pub SET slot_id=3 WHERE pk_id=5")
+        put("attendance_master", pkid=20, student_id="1", tt_pub_slotid="1", attendance="A",
+            created_on="2025-07-12 11:00:00", created_by="10")
+        put("attendance_master", pkid=21, student_id="1", tt_pub_slotid="5", attendance="P",
+            created_on="2025-07-12 11:00:00", created_by="10")
+        self.run_import(dry_run=True)
+        self.assertEqual(self.marks(), self.FIRST)
+        self.run_import()
+        self.assertEqual(self.marks(), [(1, "Nina", "ABSENT"), (1, "Tara", "PRESENT"),
+                                        (2, "Nina", "LATE"), (5, "Nina", "PRESENT")])
+        self.assertEqual(self.held(5).time_slot.label, "3:00 PM - 4:00 PM")
+        with self.assertRaises(SystemExit):
+            self.run_import(command="legacy_reconcile")
+        self.run_import(remove_deleted=True)
+        self.assertEqual(len(self.marks()), 3)
+        self.assertIn("everything imported agrees", self.run_import(command="legacy_reconcile"))
 
 
 class CleaningTests(TestCase):

@@ -1,5 +1,5 @@
 """Import of the old PHP ERP. Rules: deploy/LEGACY_IMPORT_MAPPING.md."""
-from . import academics, fees, files, masters, staff, students
+from . import academics, fees, files, masters, staff, students, timetable
 
 #: Run order; each step needs the ones before it.
 STEPS = {
@@ -10,5 +10,7 @@ STEPS = {
     "enrollments": students.run_enrollments,
     "logins": students.run_logins,
     "fees": fees.run,
+    "timetable": timetable.run,    # time slots, classrooms, holidays, classes
+    "attendance": timetable.run_attendance,
     "files": files.run,            # photos and documents
 }

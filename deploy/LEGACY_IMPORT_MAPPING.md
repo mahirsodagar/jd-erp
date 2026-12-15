@@ -151,3 +151,20 @@ Program list: `legacy_program_match.csv`.
 | Staff not in the new list | Created Inactive, with a login that cannot be used. Anyone still active in the old ERP is listed |
 | Missing values | No date of birth → 01-01-2000, no gender → Other, no installment date → entry date. All listed |
 | Times | Old times are Indian time and are converted to UTC |
+
+## 11. Repeated import (decided 2026-12-15)
+
+- The old ERP stays in use during testing; changes are brought over by running `legacy_import all` again on a fresh copy. The new database is not emptied.
+- `LegacyMap.prints` holds a short hash per field of what the old ERP said last time. Only fields whose hash changed are written.
+- Kept in step: batches, subjects, fee plans, students, documents, remarks, enrolments, installments, concessions, receipts, portal passwords, photos. Only added to: years, campuses, programs, program years, staff (the new staff list is the truth).
+- A student who becomes Dropout/Inactive loses the portal login, and gets it back when active again.
+- Deleted in the old ERP: listed; removed with `--remove-deleted`, never when other records depend on it. Deleted in the new ERP: imported again.
+
+## 12. Stage 2: timetable and attendance (2026-12-15)
+
+- Steps `timetable` and `attendance` of `legacy_import`. Also classrooms, time slots (one per start and end time) and the holiday calendar.
+- Imported classes carry `ScheduleSlot.imported` and are exempt from the two clash rules; new classes are not.
+- Classes whose subject, batch or teacher was deleted in the old ERP are rejected (one line each, with the number of attendance rows lost).
+- A class marked Holiday for everybody becomes Cancelled. Holiday marks are not imported. Marked twice: the last one counts.
+- Attendance has no `LegacyMap` rows: it is matched by class + student on every run, so the old ERP always wins there.
+- `legacy_reconcile` compares present / absent / late and lists what was left out and why.

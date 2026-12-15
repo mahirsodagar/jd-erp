@@ -11,10 +11,11 @@ from apps.accounts.models import User
 from apps.admissions.models import (
     Enrollment, Student, StudentDocument, StudentRemark, StudentStatusChange,
 )
+from apps.admissions.services import sync_portal_access
 from apps.master.models import Batch, Institute, Program
 
 from .base import (
-    Unique, blood, day, email, increasing, line, moment, num, phone, rows, text,
+    Unique, blood, day, email, increasing, line, moment, num, phone, rows, short_hash, text,
 )
 from .staff import gender
 
@@ -55,7 +56,7 @@ def mail_owners(old, latest):
 
 
 def students(ctx):
-    known = ctx.map("student_master")
+    mine = ctx.current("student_master", Student, "application_form_id")
     year, campus, prog, course = (ctx.map(t) for t in (
         "academic_years", "campus_master", "program_master", "course_master"))
     institute_of = dict(Program.objects.values_list("id", "institute_id"))
@@ -68,8 +69,6 @@ def students(ctx):
     pairs, previous = [], None
     for r in old:
         pk = r["pk_id"]
-        if pk in known:
-            continue
         e = latest.get(pk, {})
 
         def pick(table, column):
@@ -95,7 +94,7 @@ def students(ctx):
         if not sex:
             ctx.warn("student_master", pk, "No gender; set to Other", name)
         form = line(r["application_form_id"])
-        form_id = forms.take(form or f"LEGACY-{pk}", pk, 30)
+        form_id = forms.take(form or f"LEGACY-{pk}", pk, 30, mine.get(pk))
         if form and form_id != form:
             ctx.warn("student_master", pk, f"Application number changed to {form_id}", form)
         mail = email(r["inst_mail"])
@@ -130,7 +129,8 @@ def students(ctx):
             ctx.warn("student_master", pk, "No usable mobile number", text(r["s_mobile"]))
         previous = o._stamp = made or previous
         pairs.append((pk, o))
-    ctx.create("student_master", pairs, stamps="created_on")
+    ctx.save("student_master", pairs, stamps="created_on",
+             skip=("user_account_id", "parent_user_account_id", "portal_password"))
 
 
 def percent(raw):
@@ -144,10 +144,8 @@ def documents(ctx):
     exists = {r["pk_id"] for r in rows("SELECT pk_id FROM student_master")}
     names = {r["header_id"]: line(r["header_name"]) for r in rows("SELECT * FROM header_master")}
     for table in DOC_TABLES:
-        known, pairs = ctx.map(table), []
+        pairs = []
         for r in rows(f"SELECT * FROM {table} ORDER BY pkid"):
-            if r["pkid"] in known:
-                continue
             s, h = student.get(num(r["student_id"])), num(r["header_id"])
             if not s:
                 ctx.reject(table, r["pkid"], "Student not imported" if num(r["student_id"]) in exists
@@ -166,15 +164,13 @@ def documents(ctx):
                 or (names.get(h, "") if header == "OTHER" else ""),
                 university_board=line(r["university_board"], 200),
                 certificate_no=line(r["certificate_no"], 80), percent_obtained=value)))
-        ctx.create(table, pairs)
+        ctx.save(table, pairs)
 
 
 def remarks(ctx):
-    known, student, pairs = ctx.map("student_remarks"), ctx.map("student_master"), []
+    student, pairs = ctx.map("student_master"), []
     for r in rows("SELECT * FROM student_remarks ORDER BY pkid"):
         s = student.get(num(r["student_id"]))
-        if r["pkid"] in known:
-            continue
         if not s or not text(r["remarks"]):
             ctx.reject("student_remarks", r["pkid"], "Student not imported or empty remark")
             continue
@@ -182,12 +178,12 @@ def remarks(ctx):
                           created_by_id=ctx.user(r["created_by"]))
         o._stamp = moment(r["created_on"])
         pairs.append((r["pkid"], o))
-    ctx.create("student_remarks", pairs, stamps="created_on")
+    ctx.save("student_remarks", pairs, stamps="created_on")
 
 
 def run_enrollments(ctx):
     table = "student_enrollmentdata"
-    known = ctx.map(table)
+    known = set(ctx.map(table))
     student, year, campus, prog, course, batch, subject, plan = (ctx.map(t) for t in (
         "student_master", "academic_years", "campus_master", "program_master",
         "course_master", "batch_master", "subject_master", "fee_master"))
@@ -196,8 +192,6 @@ def run_enrollments(ctx):
     pairs, last, mine = [], {}, {}
     for r in rows(f"SELECT * FROM {table} ORDER BY enrollment_id"):
         eid = r["enrollment_id"]
-        if eid in known:
-            continue
         s, p, c, b, y = (student.get(num(r["student_id"])), prog.get(num(r["program_id"])),
                          campus.get(num(r["campus_id"])), batch.get(num(r["batch_id"])),
                          year.get(num(r["acad_year"])))
@@ -225,10 +219,18 @@ def run_enrollments(ctx):
         pairs.append((eid, o))
 
     dropped = leavers(ctx, mine)
-    ctx.create(table, pairs, stamps="created_on")
+    ctx.save(table, pairs, stamps="created_on")
+    news = {id(o): o for k, o in pairs
+            if k not in known or "status" in ctx.touched.get(table, {}).get(k, ())}
+    dropped = [d for d in dropped if id(d[1]) in news]
     for change, o, before in dropped:
         change.enrollments = [{"enrollment": o.pk, "from": before, "to": int(S.DROPPED)}]
     ctx.create(None, [(None, c) for c, _, _ in dropped], stamps="created_on")
+    # a student who left, or came back, since the last import
+    moved = {o.student_id for o in news.values()}
+    for s in Student.objects.exclude(user_account=None).select_related("user_account"):
+        if s.pk in moved and sync_portal_access(s) is not None:
+            ctx.stats["login: switched on/off"] += 1
 
 
 def leavers(ctx, mine):
@@ -319,6 +321,45 @@ def run_logins(ctx):
         parent_logins.append((s, mail, name, text(r["p_password"])))
     _accounts(ctx, todo, "user_account")
     _accounts(ctx, parent_logins, "parent_user_account")
+    _changed_logins(ctx, taken)
+
+
+def _changed_logins(ctx, taken):
+    """Since the last import: a new institute e-mail (the login name) or a
+    password changed in the old ERP."""
+    table, student = "student_master", ctx.map("student_master")
+    people = {s.pk: s for s in Student.objects.select_related("user_account",
+                                                              "parent_user_account")}
+    for k, fields in ctx.touched.get(table, {}).items():
+        s = people[student[k]]
+        u, mail = s.user_account, s.institute_email
+        if "institute_email" not in fields or u is None or u.username == mail:
+            continue
+        if not mail or len(mail) > 64 or mail in taken:
+            ctx.warn(table, k, "Institute e-mail changed; login name kept",
+                     f"{u.username} -> {mail or 'empty'}")
+            continue
+        taken.add(mail)
+        User.objects.filter(pk=u.pk).update(username=mail, email=mail)
+        ctx.stats["login name: changed"] += 1
+    old = rows("SELECT pk_id, s_password, p_password FROM student_master")
+    for column, field in (("s_password", "user_account"), ("p_password", "parent_user_account")):
+        marks, now, todo = ctx.marks(table, column), {}, []
+        for r in old:
+            s, plain = people.get(student.get(r["pk_id"])), text(r[column])
+            if s is None or getattr(s, field) is None or not plain:
+                continue
+            now[r["pk_id"]] = short_hash(plain)
+            if marks.get(r["pk_id"], now[r["pk_id"]]) != now[r["pk_id"]]:
+                todo.append((s, plain))
+        secrets = [""] * len(todo) if ctx.dry_run else hashed([p for _, p in todo])
+        for (s, plain), secret in zip(todo, secrets):
+            User.objects.filter(pk=getattr(s, field).pk).update(
+                password=secret, visible_password=plain)
+            if field == "user_account":
+                Student.objects.filter(pk=s.pk).update(portal_password=plain)
+        ctx.stats[f"password ({field}): changed"] += len(todo)
+        ctx.set_marks(table, column, {k: v for k, v in now.items() if marks.get(k) != v})
 
 
 def _accounts(ctx, wanted, field):

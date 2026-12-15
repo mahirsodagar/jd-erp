@@ -1,6 +1,7 @@
 """Photos and student documents: copied from the legacy uploads folder
 into media/. Runs after the database import is saved and may be repeated;
-records that already have their file are skipped."""
+records that already
+have their file are skipped unless the old file was replaced since."""
 
 import re
 from pathlib import Path
@@ -44,14 +45,22 @@ def copy(ctx, table, model, field, folder, jobs, allowed, optional=False):
         return
     done = set(manager.exclude(**{field: ""}).exclude(**{f"{field}__isnull": True})
                .values_list("pk", flat=True))
+    marks, seen = ctx.marks(table, "file"), {}
     for old, pk, wanted in sorted(jobs, key=lambda j: j[0]):
-        if pk in done:
-            continue
         name = re.split(r"[\\/]", wanted)[-1]
         source = have.get(name.casefold())
         if source is None:
+            if pk in done:
+                continue
             if not optional:
                 ctx.warn(table, old, "File not found", name)
+            continue
+        # the old ERP overwrites a replaced photo or document in place
+        info = source.stat()
+        mark = f"{info.st_size}-{int(info.st_mtime)}"
+        if pk in done and marks.get(old, mark) == mark:
+            if old not in marks:
+                seen[old] = mark
             continue
         with open(source, "rb") as fh:
             kind = detect_mime(fh)
@@ -63,3 +72,8 @@ def copy(ctx, table, model, field, folder, jobs, allowed, optional=False):
         # update(): no signals, no audit entry
         manager.filter(pk=pk).update(**{field: getattr(holder, field).name})
         ctx.stats[f"{table} files: copied"] += 1
+        seen[old] = mark
+        if len(seen) >= 200:
+            ctx.set_marks(table, "file", seen)
+            seen = {}
+    ctx.set_marks(table, "file", seen)

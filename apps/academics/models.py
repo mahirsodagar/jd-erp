@@ -72,6 +72,10 @@ class ScheduleSlot(models.Model):
         on_delete=models.SET_NULL, related_name="unlocked_schedule_slots",
     )
 
+    # From the old PHP ERP, which let one teacher take several batches in
+    # the same slot. Only these classes are exempt from the clash rules.
+    imported = models.BooleanField(default=False, editable=False)
+
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True,
         on_delete=models.SET_NULL, related_name="schedule_slots_created",
@@ -93,14 +97,14 @@ class ScheduleSlot(models.Model):
             # gives a friendlier 409.
             models.UniqueConstraint(
                 fields=["instructor", "date", "time_slot"],
-                condition=models.Q(status="SCHEDULED"),
+                condition=models.Q(status="SCHEDULED", imported=False),
                 name="uniq_instructor_date_slot_active",
             ),
             # Electives are exempt: a batch can have several elective
             # slots in one period, since each student sits in only one.
             models.UniqueConstraint(
                 fields=["batch", "date", "time_slot"],
-                condition=models.Q(status="SCHEDULED", is_elective=False),
+                condition=models.Q(status="SCHEDULED", is_elective=False, imported=False),
                 name="uniq_batch_date_slot_active",
             ),
         ]
