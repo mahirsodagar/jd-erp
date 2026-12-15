@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import HasPerm
+from apps.common.pagination import paged_or_capped
 from apps.employees.models import Employee
 
 from .models import (
@@ -109,7 +110,7 @@ class AllocationListCreateView(APIView):
             qs = qs.filter(employee__campus_id=v)
         if v := params.get("department"):
             qs = qs.filter(employee__department_id=v)
-        return Response(LeaveAllocationSerializer(qs[:1000], many=True).data)
+        return paged_or_capped(request, qs, LeaveAllocationSerializer, cap=1000, view=self)
 
     def post(self, request):
         if not has_perm(request.user, "leaves.allocation.add"):
@@ -220,7 +221,7 @@ class LeaveApplicationListCreateView(APIView):
             qs = qs.filter(leave_type_id=v)
         if v := params.get("employee"):
             qs = qs.filter(employee_id=v)
-        return Response(LeaveApplicationSerializer(qs[:500], many=True).data)
+        return paged_or_capped(request, qs, LeaveApplicationSerializer, cap=500, view=self)
 
     def post(self, request):
         s = LeaveApplyInputSerializer(data=request.data)

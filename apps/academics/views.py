@@ -58,6 +58,7 @@ from .services import (
     create_slot, detect_conflicts,
 )
 from apps.common.filenames import content_disposition
+from apps.common.pagination import paged_or_capped
 
 
 def _forced(request, user) -> bool:
@@ -123,7 +124,7 @@ class ScheduleSlotListCreateView(APIView):
             if v := params.get("to"):
                 if d := parse_date(v):
                     qs = qs.filter(date__lte=d)
-        return Response(ScheduleSlotSerializer(qs[:1000], many=True).data)
+        return paged_or_capped(request, qs, ScheduleSlotSerializer, cap=1000, view=self)
 
     def post(self, request):
         s = ScheduleSlotSerializer(data=request.data)
@@ -977,8 +978,7 @@ class AssignmentListCreateView(APIView):
                 Q(batch__campus__in=mine)
                 | Q(batch__isnull=True, campus__in=mine)
             )
-        return Response(AssignmentSerializer(
-            qs[:500], many=True, context={"request": request}).data)
+        return paged_or_capped(request, qs, AssignmentSerializer, cap=500, view=self)
 
     def post(self, request):
         if not has_perm(request.user, "academics.assignment.create"):
@@ -2148,7 +2148,7 @@ class TestListCreateView(APIView):
                 attempts__student__enrollments__campus_id=v,
                 attempts__student__enrollments__status=Enrollment.Status.ACTIVE,
             ).distinct()
-        return Response(TestSerializer(qs[:500], many=True).data)
+        return paged_or_capped(request, qs, TestSerializer, cap=500, view=self)
 
     def post(self, request):
         if not has_perm(request.user, "academics.test.create"):

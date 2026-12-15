@@ -39,3 +39,45 @@ class PaginatedAPIViewMixin:
         data = serializer_class(queryset, many=True, context=ctx,
                                  **serializer_kwargs).data
         return Response(data)
+
+
+class ClampedPagination(StandardPagination):
+    """A page past the end returns the LAST page instead of a 404, so
+    deleting (or approving) the only row on the last page doesn't leave
+    the screen on an error."""
+
+    page_size = 10
+
+    def get_page_number(self, request, paginator):
+        number = super().get_page_number(request, paginator)
+        try:
+            return min(int(number), paginator.num_pages)
+        except (TypeError, ValueError):
+            return number  # "last", or junk DRF rejects itself
+
+
+def paged_or_capped(request, queryset, serializer_class, *, cap, view=None,
+                    context=None, extra=None):
+    """`?page=` opts into the `{count, next, previous, results}` envelope,
+    which reaches every row. Without it the plain list capped at `cap`
+    stays, for the callers that still read the whole set (calendar,
+    dashboard, portal...).
+
+    `extra` is a callable returning more envelope keys (e.g. averages over
+    the whole filtered set); it only runs for a paged request.
+    """
+    context = context or {"request": request}
+    if not request.query_params.get("page"):
+        return Response(serializer_class(
+            queryset[:cap], many=True, context=context).data)
+    # Dates tie all the time; without a unique last key the database may
+    # show a row on two pages and skip another.
+    ordering = queryset.query.order_by or queryset.model._meta.ordering
+    queryset = queryset.order_by(*ordering, "-pk")
+    paginator = ClampedPagination()
+    page = paginator.paginate_queryset(queryset, request, view=view)
+    response = paginator.get_paginated_response(
+        serializer_class(page, many=True, context=context).data)
+    if extra is not None:
+        response.data.update(extra())
+    return response

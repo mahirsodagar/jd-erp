@@ -14,10 +14,12 @@ from apps.master.models import Batch
 from apps.roles.models import Role
 
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Avg, Q, Sum
 
 from apps.common.csv_export import csv_response, fmt_date, wants_csv
-from apps.common.pagination import PaginatedAPIViewMixin, StandardPagination
+from apps.common.pagination import (
+    ClampedPagination, PaginatedAPIViewMixin, paged_or_capped,
+)
 
 from . import freeze
 from .models import (
@@ -778,7 +780,7 @@ class CourseEndReportListCreateView(APIView):
                 "Learning outcomes", "Challenges", "Suggestions", "HOD status",
                 "HOD remarks", "Reviewed on", "Reviewed by", "Submitted on",
             ], rows())
-        return Response(CourseEndReportSerializer(qs[:500], many=True).data)
+        return paged_or_capped(request, qs, CourseEndReportSerializer, cap=500, view=self)
 
     def post(self, request):
         u = request.user
@@ -1060,7 +1062,7 @@ class BatchMentorReportListCreateView(APIView):
         if v := params.get("year"):
             qs = qs.filter(year=v)
         qs = _review_filter(qs, params)
-        return Response(BatchMentorReportSerializer(qs[:500], many=True).data)
+        return paged_or_capped(request, qs, BatchMentorReportSerializer, cap=500, view=self)
 
     def post(self, request):
         u = request.user
@@ -1172,7 +1174,7 @@ class BatchMentorReportReviewView(APIView):
 #                                    everyone's (shows under Audit,
 #                                    date-wise + paginated)
 
-class ZeroHourPagination(StandardPagination):
+class ZeroHourPagination(ClampedPagination):
     """Audit report defaults to the 10 most recent, page_size overridable."""
     page_size = 10
 
@@ -1440,7 +1442,17 @@ class StudentFeedbackListCreateView(APIView):
                 "Subject", "Batch", "Overall", "Clarity", "Engagement",
                 "Responsiveness", "What worked", "Suggestions",
             ], rows())
-        return Response(StudentFeedbackSerializer(qs[:500], many=True).data)
+
+        def summary():
+            # Averages over every matching row, not one page. A rating
+            # left blank counts as 0, as the page always did.
+            return {"summary": qs.order_by().aggregate(**{
+                k: Avg(f"rating_{k}")
+                for k in ("overall", "clarity", "engagement", "responsiveness")
+            })}
+
+        return paged_or_capped(request, qs, StudentFeedbackSerializer, cap=500,
+                               view=self, extra=summary)
 
     def post(self, request):
         u = request.user
@@ -1589,7 +1601,7 @@ class FacultyFeedbackListCreateView(APIView):
                 "Achievements", "Challenges", "Plans", "Stars", "Red flags",
                 "Auditor remarks", "Reviewed on", "Reviewed by", "Submitted on",
             ], rows())
-        return Response(FacultyFeedbackSerializer(qs[:500], many=True).data)
+        return paged_or_capped(request, qs, FacultyFeedbackSerializer, cap=500, view=self)
 
     def post(self, request):
         u = request.user
@@ -2128,7 +2140,7 @@ class AuditSubmissionListView(APIView):
         if v := params.get("to"):
             if d := parse_date(v):
                 qs = qs.filter(created_at__date__lte=d)
-        return Response(AuditSubmissionSerializer(qs[:1000], many=True).data)
+        return paged_or_capped(request, qs, AuditSubmissionSerializer, cap=1000, view=self)
 
 
 class AuditFormDuplicateView(APIView):
