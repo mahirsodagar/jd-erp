@@ -182,3 +182,6 @@ Program list: `legacy_program_match.csv`.
 - **Files**: all types are kept except programs, scripts, web pages, SVG and empty files; those are listed as "File not copied". The step stops before the disk has less than 10 GB left.
 - `legacy_reconcile` compares the sum of all IA, EA and assignment points.
 
+Client decisions, 2026-12-15:
+- Work of deleted subjects (48 assignments, 196 topics, 810 submissions) is not imported; it stays in `dkul_legacy`, its files in `/var/www/jd-erp-legacy/uploads`. Do not delete that folder.
+- Imported courseware the student portal cannot show (Word, PowerPoint, Excel, CAD …) can be downloaded under Admin → Legacy Archive.

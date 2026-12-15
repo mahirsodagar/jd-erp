@@ -3,6 +3,7 @@ database, with the columns the archive queries use."""
 
 import csv
 import io
+import tempfile
 from datetime import date
 from unittest.mock import patch
 
@@ -120,3 +121,65 @@ class LegacyArchiveNotConfiguredTests(TestCase):
         with patch.object(la, "ALIAS", "no-such-db"):
             self.assertEqual(c.get(URL).json(), {"configured": False, "modules": []})
             self.assertEqual(c.get(f"{URL}report-links/").status_code, 404)
+
+
+class LegacyCoursewareFilesTests(TestCase):
+    """Imported courseware the portal has no viewer for."""
+
+    def setUp(self):
+        from django.core.files.base import ContentFile
+
+        from apps.courseware.models import CoursewareAttachment, CoursewareTopic
+        from apps.legacy.models import LegacyMap
+        from apps.master.models import (
+            AcademicYear, Batch, Campus, Institute, Program, Subject,
+        )
+
+        seed_permissions()
+        U = get_user_model()
+        self.user = U.objects.create_user(username="arch", email="a@x.in", password="x")
+        role = Role.objects.create(name="Archive")
+        role.permissions.set(Permission.objects.filter(key=la.PERM))
+        role.users.add(self.user)
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        o = override_settings(MEDIA_ROOT=tmp.name, MEDIA_ACCEL_PREFIX="")
+        o.enable()
+        self.addCleanup(o.disable)
+        inst = Institute.objects.create(name="JDIFT", code="JDIFT")
+        program = Program.objects.create(name="P", code="P", institute=inst)
+        batch = Batch.objects.create(
+            name="Batch A", program=program, campus=Campus.objects.create(name="Goa", code="GOA"),
+            academic_year=AcademicYear.objects.create(
+                code="25-26", full_name="2025-2026", start_date=date(2025, 6, 1),
+                end_date=date(2026, 5, 31)))
+        topic = CoursewareTopic.objects.create(
+            name="Week 1", batch=batch,
+            subject=Subject.objects.create(name="Draping", code="D1", program=program))
+        for n, (name, imported) in enumerate((
+                ("1.pptx", True), ("2.pdf", True), ("3.docx", False), ("4.dwg", True))):
+            a = CoursewareAttachment.objects.create(
+                topic=topic, name=f"Notes {n}", file=ContentFile(b"data" * (n + 1), name=name))
+            if imported:
+                LegacyMap.objects.create(table="courseware_attachment", legacy_id=n,
+                                         model="courseware.CoursewareAttachment", new_id=a.pk)
+        self.gone = CoursewareAttachment.objects.get(name="Notes 3")
+
+    def test_list_and_download(self):
+        self.gone.file.storage.delete(self.gone.file.name)
+        rows = self.client.get(f"{URL}courseware-files/").json()
+        self.assertEqual([(r["name"], r["type"], r["size"]) for r in rows],
+                         [("Notes 3", "DWG", None), ("Notes 0", "PPTX", 4)])
+        self.assertIsNone(rows[0]["url"])
+        self.assertEqual((rows[1]["subject"], rows[1]["batch"], rows[1]["campus"]),
+                         ("Draping", "Batch A", "Goa"))
+        r = APIClient().get(rows[1]["url"])              # the link needs no login
+        self.assertEqual(b"".join(r.streaming_content), b"data")
+        self.assertEqual(r["Content-Disposition"], 'attachment; filename="Notes_0.pptx"')
+
+    def test_needs_the_archive_key(self):
+        other = get_user_model().objects.create_user(username="o", email="o@x.in", password="x")
+        self.client.force_authenticate(other)
+        self.assertEqual(self.client.get(f"{URL}courseware-files/").status_code, 403)

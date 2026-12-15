@@ -18,6 +18,7 @@ import csv
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
+from pathlib import PurePosixPath
 
 from django.conf import settings
 from django.db import connections
@@ -28,7 +29,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import HasPerm
-from apps.common.filenames import content_disposition
+from apps.common.filenames import content_disposition, download_name
+from apps.common.media_urls import signed_media_url
 
 ALIAS = "legacy"
 PERM = "accounts.legacy_archive"
@@ -303,3 +305,41 @@ class LegacyArchiveDownloadView(APIView):
         resp["Content-Disposition"] = content_disposition(
             ["Legacy", module.label], ".csv")
         return resp
+
+
+class LegacyCoursewareFilesView(APIView):
+    """GET: courseware files of the old ERP that the student portal cannot
+    show (Word, PowerPoint, Excel, CAD …), each with a download link
+    (client, 2026-12-15). These files ARE imported; the list reads the new
+    ERP, so it works without the legacy database. Links expire, see
+    MEDIA_LINK_TTL_SECONDS."""
+    permission_classes = [HasPerm]
+    required_perm = PERM
+
+    def get(self, request):
+        from apps.courseware.models import CoursewareAttachment
+        from apps.legacy.models import LegacyMap
+        from apps.portal.courseware_files import attachment_kind
+
+        imported = LegacyMap.objects.filter(table="courseware_attachment").values("new_id")
+        out = []
+        for a in (CoursewareAttachment.objects.filter(pk__in=imported).exclude(file="")
+                  .select_related("topic__subject", "topic__batch__campus")
+                  .order_by("-created_at", "-pk")):
+            if attachment_kind(a.file.name)[0] != "other":
+                continue
+            ending = PurePosixPath(a.file.name).suffix.lower()
+            try:
+                size = a.file.size
+            except OSError:            # row without its file on disk
+                size = None
+            out.append({
+                "id": a.pk, "name": a.name, "type": ending.lstrip(".").upper() or "Unknown",
+                "topic": a.topic.name, "subject": a.topic.subject.name,
+                "batch": a.topic.batch.name, "campus": a.topic.batch.campus.name,
+                "uploaded_on": a.created_at, "size": size,
+                "url": signed_media_url(
+                    request, a.file, download_name=download_name([a.name], ending),
+                ) if size is not None else None,
+            })
+        return Response(out)
