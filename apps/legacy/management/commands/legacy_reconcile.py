@@ -11,7 +11,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db.models import Count
 
-from apps.academics.models import AssignmentSubmission, Attendance, MarksEntry
+from apps.academics.models import AlumniRecord, AssignmentSubmission, Attendance, MarksEntry
 from apps.admissions.models import Enrollment
 from apps.audit_reports.models import FacultyDailyReport
 from apps.fees.models import Concession, FeeReceipt, Installment
@@ -65,6 +65,7 @@ class Command(BaseCommand):
 
         self.attendance()
         self.points()
+        self.alumni()
         self.leads()
         self.records()
         path = self.plans(Path(report_dir))
@@ -123,6 +124,17 @@ class Command(BaseCommand):
             now = sum(v or 0 for pk, v in model.objects.values_list("pk", new) if pk in ids)
             self.bad += was != now
             self.stdout.write(f"{label:40}{was:>16,.0f}{now:>16,.0f}{now - was:>8,.0f}")
+
+    def alumni(self):
+        """Every old Alumni student must be on the Alumni page."""
+        enrolled, student = self.ctx.map("student_enrollmentdata"), self.ctx.map("student_master")
+        old = {student.get(num(r["student_id"])) for r in rows(
+            "SELECT enrollment_id, student_id FROM student_enrollmentdata "
+            "WHERE enrollment_status = 5") if r["enrollment_id"] in enrolled}
+        new = old & set(AlumniRecord.objects.values_list("student_id", flat=True))
+        self.bad += old != new
+        self.stdout.write(f"\n{'Alumni':40}{'Old':>16}{'New':>16}{'Diff':>8}")
+        self.stdout.write(f"{'Students':40}{len(old):>16,}{len(new):>16,}{len(new) - len(old):>8,}")
 
     def leads(self):
         known = self.ctx.map("leads")

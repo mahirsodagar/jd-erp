@@ -17,7 +17,7 @@ from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, override_settings
 
 from apps.academics.models import (
-    Assignment, AssignmentSubmission, Attendance, ClosingAward, MarksEntry, ScheduleSlot,
+    AlumniRecord, Assignment, AssignmentSubmission, Attendance, ClosingAward, MarksEntry, ScheduleSlot,
     TestAttempt, TestQuestion,
 )
 from apps.accounts.models import User
@@ -343,6 +343,40 @@ class ImportTests(ImportCase):
                          [{"enrollment": self.enrolment(3).pk, "from": 2, "to": 4}])
         self.assertEqual(self.enrolment(6).status, Enrollment.Status.DROPPED)   # was promoted
         self.assertEqual(self.enrolment(4).status, Enrollment.Status.ALUMNI)
+
+    def test_alumni_page(self):
+        self.run_import()
+        pia, e = self.student(3), self.enrolment(4)
+        a = pia.alumni
+        self.assertEqual((a.graduation_year, a.final_program, a.final_batch, a.final_percentage,
+                          a.last_known_email), (e.academic_year.end_date.year, e.program, e.batch,
+                                                None, pia.student_email))
+        self.assertEqual(set(AlumniRecord.objects.values_list("student", flat=True)),
+                         {pia.pk, self.student(5).pk})
+        # imported before this step existed, and one graduated by hand here
+        LegacyMap.objects.filter(table="alumni").delete()
+        AlumniRecord.objects.exclude(pk=a.pk).delete()
+        AlumniRecord.objects.filter(pk=a.pk).update(graduation_year=2001)
+        with self.assertRaises(SystemExit):
+            self.run_import(command="legacy_reconcile")
+        self.run_import("alumni")
+        self.assertIn("everything imported agrees", self.run_import(command="legacy_reconcile"))
+        a.refresh_from_db()
+        self.assertEqual((a.graduation_year, AlumniRecord.objects.count()), (2001, 2))
+
+    def test_alumni_marks_and_profile(self):
+        self.run_import()
+        ravi = self.student(5)
+        AlumniRecord.objects.filter(student=ravi).update(
+            workplace="Studio", last_known_email="new@x.in")
+        put("marksentry", pkid=50, studentid=5, batchid=3, semid=1, subjectid=1, iamax=40,
+            iamarks=30, eamax=60, eamarks=45, publish=1, created_by=10,
+            created_on="2025-09-01 10:00:00")
+        Student.objects.filter(pk=ravi.pk).update(student_email="other@x.in")
+        self.run_import()
+        a = AlumniRecord.objects.get(student=ravi)
+        self.assertEqual((a.final_percentage, a.workplace, a.last_known_email),
+                         (Decimal("75.00"), "Studio", "new@x.in"))
 
     def test_logins(self):
         self.run_import()

@@ -51,3 +51,7 @@ class AlumniFilterTests(TestCase):
         self.assertEqual(self._ids(campus=self.campus2.pk), [self.s2.pk])
         self.assertEqual(self._ids(batch=self.b1.pk), [self.s1.pk])
         self.assertEqual(self._ids(campus=self.campus1.pk, batch=self.b2.pk), [])
+
+    def test_paging(self):
+        r = self.c.get("/api/academics/alumni/", {"page": 2, "page_size": 1})
+        self.assertEqual((r.data["count"], len(r.data["results"])), (2, 1))

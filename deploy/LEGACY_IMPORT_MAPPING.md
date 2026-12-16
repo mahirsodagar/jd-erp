@@ -146,6 +146,7 @@ Program list: `legacy_program_match.csv`.
 | Fee plans | Imported **inactive**, for reference. Plans for new admissions must be active and include the registration fee |
 | Student logins | Only students who are active and have an active enrolment, with their current password. Login name = institute e-mail. An e-mail shared by several students stays with the current / most recent one; the others are listed |
 | Parent logins | Old: the student's e-mail plus a second password. New: the father's or mother's own e-mail with the same password, if that e-mail is not used elsewhere. Others are listed. Siblings cannot share one login |
+| Alumni page | The old ERP only had enrolment status 5. Step `alumni` (after the marks) creates one `AlumniRecord` per Alumni student from the newest Alumni enrolment: year = end of its academic year, final % = published marks. E-mail, phone, job and status are filled once and never overwritten; a student moved to Alumni in the new ERP keeps that record. `legacy_reconcile` checks the count |
 | Dropout, Inactive | Last live or promoted enrolment → Dropped, with the old remark. Alumni stay alumni |
 | Application receipts | Paid "Application fee" under the first enrolment. Never enrolled → rejects |
 | Staff not in the new list | Created Inactive, with a login that cannot be used. Anyone still active in the old ERP is listed |

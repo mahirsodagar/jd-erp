@@ -2016,7 +2016,8 @@ class AlumniListView(APIView):
                 | Q(student__application_form_id__icontains=q)
                 | Q(workplace__icontains=q)
             )
-        return Response(AlumniRecordSerializer(qs[:500], many=True).data)
+        # no cap: the CSV reads the plain list and needs every row
+        return paged_or_capped(request, qs, AlumniRecordSerializer, cap=None, view=self)
 
 
 class AlumniDetailView(APIView):
