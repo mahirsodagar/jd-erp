@@ -43,8 +43,16 @@ def own_campus_only(user) -> bool:
     `master.campus.view_own_only` is a RESTRICTIVE key: holding it takes
     access away, so superusers are never narrowed even though `has_perm`
     says yes to every key for them.
+
+    `User.campus_access` overrides the role for one person: OWN narrows
+    without the key, ALL lifts the key. ALL only removes the restriction;
+    it never grants a campus-wide key the user's roles do not carry.
     """
     if not user or not user.is_authenticated or user.is_superuser:
+        return False
+    if user.campus_access == user.CampusAccess.OWN:
+        return True
+    if user.campus_access == user.CampusAccess.ALL:
         return False
     return user.roles.filter(permissions__key=OWN_CAMPUS_ONLY_KEY).exists()
 
@@ -53,8 +61,7 @@ def role_has(user, key: str) -> bool:
     """Raw "one of the user's roles carries this key" check, WITHOUT the
     superuser bypass — the single place every per-app `_has` copy should
     call. A campus-wide key (`*.view_all_campuses`, `CAMPUS_WIDE_KEYS`)
-    reads as NOT held while the user holds `master.campus.view_own_only`,
-    so every module's campus scoping falls back to `User.campuses`.
+    reads as NOT held while `own_campus_only(user)` is true, so every module's campus scoping falls back to `User.campuses`.
     """
     if not user or not user.is_authenticated:
         return False
@@ -76,8 +83,8 @@ def has_perm(user, key: str) -> bool:
 
 
 def scope_campuses(qs, user):
-    """Narrow a Campus queryset to the user's own campuses when they hold
-    `master.campus.view_own_only`. No campuses assigned ⇒ empty."""
+    """Narrow a Campus queryset to the user's own campuses when
+    `own_campus_only` applies to them. No campuses assigned ⇒ empty."""
     if own_campus_only(user):
         return qs.filter(pk__in=user.campuses.values_list("pk", flat=True))
     return qs

@@ -190,3 +190,78 @@ class CampusOwnOnlyDataScopeTests(TestCase):
         self.assertIn("leads.lead.view_all", keys)
         self.assertIn("employees.employee.view", keys)
         self.assertIn("master.campus.view_own_only", keys)
+
+
+class CampusAccessOverrideTests(CampusOwnOnlyDataScopeTests):
+    """`User.campus_access` lets two people on ONE role differ."""
+
+    def _set(self, user, value):
+        user.campus_access = value
+        user.save(update_fields=["campus_access"])
+
+    def test_own_narrows_one_person_on_a_shared_wide_role(self):
+        twin = get_user_model().objects.create_user(
+            username="twin", email="t@example.com", password="x",
+            campus_access="OWN")
+        twin.roles.set(self.wide.roles.all())
+        twin.campuses.add(self.goa)
+        url = reverse("employee-list-create")
+        self.assertEqual(self._emp_codes(self._client(twin).get(url)), ["E-GOA"])
+        self.assertEqual(self._emp_codes(self._client(self.wide).get(url)),
+                         ["E-BLR", "E-GOA"])
+        r = self._client(twin).get(reverse("campus-options"))
+        self.assertEqual([c["code"] for c in r.json()], ["GOA"])
+        me = self._client(twin).get(reverse("me")).json()
+        self.assertNotIn("employees.employee.view_all_campuses", me["permissions"])
+
+    def test_all_lifts_the_role_restriction(self):
+        self._set(self.narrowed, "ALL")
+        c = self._client(self.narrowed)
+        self.assertEqual(self._emp_codes(c.get(reverse("employee-list-create"))),
+                         ["E-BLR", "E-GOA"])
+        self.assertEqual(len(c.get(reverse("campus-options")).json()), 2)
+        self.assertIn("employees.employee.view_all_campuses",
+                      c.get(reverse("me")).json()["permissions"])
+
+    def test_all_grants_nothing_the_role_lacks(self):
+        self._set(self.narrowed, "ALL")
+        self.assertFalse(role_has(self.narrowed, "fees.receipt.view_all"))
+
+    def test_superuser_is_not_narrowed_by_own(self):
+        root = get_user_model().objects.create_superuser(
+            username="root", email="r@example.com", password="x")
+        self._set(root, "OWN")
+        r = self._client(root).get(reverse("campus-options"))
+        self.assertEqual(len(r.json()), 2)
+
+    def test_changing_it_needs_assign_campuses(self):
+        editor = get_user_model().objects.create_user(
+            username="editor", email="e@example.com", password="x")
+        role = Role.objects.create(name="User editor")
+        role.permissions.add(Permission.objects.get(key="accounts.user.edit"),
+                             Permission.objects.get(key="accounts.user.add"))
+        editor.roles.add(role)
+        c = self._client(editor)
+        url = f"/api/users/{self.narrowed.pk}/"
+        self.assertEqual(
+            c.patch(url, {"campus_access": "ALL"}, format="json").status_code, 403)
+        new = {"username": "n1", "email": "n1@example.com", "full_name": "N",
+               "temporary_password": "Str0ng-pass-91", "campus_access": "ALL"}
+        self.assertEqual(c.post("/api/users/", new, format="json").status_code, 403)
+
+        role.permissions.add(
+            Permission.objects.get(key="accounts.user.assign_campuses"))
+        r = c.patch(url, {"campus_access": "ALL"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["campus_access"], "ALL")
+        self.assertEqual(
+            c.patch(url, {"campus_access": "X"}, format="json").status_code, 400)
+        r = c.post("/api/users/", new, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["campus_access"], "ALL")
+
+    def test_profile_edit_cannot_change_it(self):
+        self._client(self.narrowed).patch(
+            reverse("me"), {"campus_access": "ALL"}, format="json")
+        self.narrowed.refresh_from_db()
+        self.assertEqual(self.narrowed.campus_access, "ROLE")

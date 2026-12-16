@@ -74,7 +74,7 @@ class UserSerializer(serializers.ModelSerializer):
             "is_active", "is_staff", "is_superuser",
             "is_student", "is_parent", "is_employee", "employee_id",
             "is_relieving_approver", "is_reporting_manager",
-            "campuses",
+            "campuses", "campus_access",
             "date_joined", "last_login",
             "roles", "permissions", "modules",
             "visible_password",
@@ -82,7 +82,8 @@ class UserSerializer(serializers.ModelSerializer):
         read_only_fields = [
             "id", "is_superuser", "date_joined", "last_login",
             "roles", "permissions", "modules",
-            "campuses", "is_student", "is_parent", "is_employee",
+            "campuses", "campus_access",
+            "is_student", "is_parent", "is_employee",
             "employee_id", "is_relieving_approver", "is_reporting_manager",
             "visible_password",
         ]
@@ -186,6 +187,7 @@ class UserCreateSerializer(serializers.ModelSerializer):
         fields = [
             "id", "username", "email", "full_name", "is_active", "is_staff",
             "temporary_password", "role_ids", "campus_ids",
+            "campus_access",
         ]
         read_only_fields = ["id"]
 
@@ -248,7 +250,7 @@ class UserUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ["full_name", "email", "is_active", "is_staff",
-                  "role_ids", "campus_ids"]
+                  "role_ids", "campus_ids", "campus_access"]
 
     def update(self, instance, validated_data):
         role_ids = validated_data.pop("role_ids", None)

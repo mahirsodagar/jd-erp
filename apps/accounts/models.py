@@ -21,6 +21,23 @@ class User(AbstractBaseUser, PermissionsMixin):
         help_text="Campuses this user can act in. Empty = no campus scope assigned.",
     )
 
+    class CampusAccess(models.TextChoices):
+        ROLE = "ROLE", "As per role"
+        OWN = "OWN", "Own campuses only"
+        ALL = "ALL", "All campuses"
+
+    # Per-person override of `master.campus.view_own_only`, so two people
+    # on the same role can differ (2026-12-16). Read only by
+    # `apps.accounts.permissions.own_campus_only`.
+    campus_access = models.CharField(
+        max_length=4, choices=CampusAccess.choices,
+        default=CampusAccess.ROLE,
+        help_text="ROLE = the role's 'View only own campus' key decides; "
+                  "OWN = always limited to the assigned campuses; "
+                  "ALL = the key is ignored for this user. ALL grants no "
+                  "permission the role does not already carry.",
+    )
+
     # Module F.3 — counsellor availability for round-robin assignment.
     is_available = models.BooleanField(
         default=True,

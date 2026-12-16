@@ -207,6 +207,7 @@ class UserDetailView(APIView):
         "role_ids": "accounts.user.assign_roles",
         "is_staff": "accounts.user.assign_roles",
         "campus_ids": "accounts.user.assign_campuses",
+        "campus_access": "accounts.user.assign_campuses",
     }
     _PLAIN_FIELDS = frozenset({"full_name", "email", "is_active"})
 
