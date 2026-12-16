@@ -8,13 +8,15 @@ Percentage convention matches the rest of the app: "present-like" =
 PRESENT + LATE, taken over the rows that were actually marked.
 """
 
-from datetime import date
+from datetime import datetime
+from itertools import islice
 
 from django.db.models import Count, Q
 
 from apps.admissions.models import Enrollment
 from apps.master.models import Batch
 
+from .attendance_service import INSTITUTE_TZ
 from .models import Attendance, ScheduleSlot
 
 PRESENT_LIKE = ("PRESENT", "LATE")
@@ -59,10 +61,48 @@ def _roster(batch, semester=None):
     return qs.order_by("student__student_name")
 
 
+# === Slot lists: Activity, Instructor Module Log, Remarks =============
+#
+# These can match every class ever held (~70k classes / ~1M attendance
+# rows since the legacy import), so each report is a queryset plus a row
+# builder: the view pages the queryset and builds rows for that page only.
+# Attendance is counted per chunk of slots by `_mark_counts`. Never
+# annotate the counts onto the queryset: that joins and groups all the
+# attendance before LIMIT applies, and the request times out.
+
+ROW_CHUNK = 1000
+
+NEWEST_FIRST = ("-date", "-time_slot__start_time", "-id")
+OLDEST_FIRST = ("date", "time_slot__start_time", "id")
+
+
+def _mark_counts(slots) -> dict:
+    """slot id -> (marked, present-like) for the given slots. Slots with
+    no attendance are absent from the result."""
+    return {
+        slot_id: (marked, present)
+        for slot_id, marked, present in (
+            Attendance.objects
+            .filter(schedule_slot_id__in=[s.id for s in slots])
+            .order_by()
+            .values_list("schedule_slot_id")
+            .annotate(marked=Count("id"),
+                      present=Count("id", filter=Q(status__in=PRESENT_LIKE)))
+        )
+    }
+
+
+def iter_rows(qs, build):
+    """Every row of a slot report, a chunk at a time (CSV export)."""
+    slots = qs.iterator(chunk_size=ROW_CHUNK)
+    while chunk := list(islice(slots, ROW_CHUNK)):
+        yield from build(chunk)
+
+
 # === Tab 1 / Tab 5 — Activity Report & Instructor Module Log =========
 
-def activity_report(*, order: str = "desc", **filters) -> list[dict]:
-    """One row per scheduled slot with its attendance status + %.
+def activity_slots(*, order: str = "desc", **filters):
+    """Scheduled slots for the Activity report.
 
     Accepts the `_slot_qs` filters; `instructor=<employee_id>` produces
     the Instructor Module Log (same shape).
@@ -71,22 +111,19 @@ def activity_report(*, order: str = "desc", **filters) -> list[dict]:
     2026-12-02 for Activity, Instructor Module Log and Remarks): the
     latest session day tops the list, with the last slot of a day above
     its earlier ones. "asc" is available via `?order=asc`."""
-    ordering = (
-        ("date", "time_slot__start_time", "id") if order == "asc"
-        else ("-date", "-time_slot__start_time", "-id")
-    )
-    qs = (_slot_qs(**filters)
-          .select_related("batch", "batch__campus", "batch__program",
-                          "subject", "instructor", "time_slot", "classroom",
-                          "created_by")
-          .annotate(
-              marked=Count("attendance_entries"),
-              present=Count("attendance_entries",
-                            filter=Q(attendance_entries__status__in=PRESENT_LIKE)),
-          )
-          .order_by(*ordering))
+    return (_slot_qs(**filters)
+            .select_related("batch", "batch__campus", "batch__program",
+                            "subject", "instructor", "time_slot", "classroom",
+                            "created_by")
+            .order_by(*(OLDEST_FIRST if order == "asc" else NEWEST_FIRST)))
+
+
+def activity_rows(slots) -> list[dict]:
+    """One row per slot with its attendance status + %."""
+    counts = _mark_counts(slots)
     rows = []
-    for s in qs:
+    for s in slots:
+        marked, present = counts.get(s.id, (0, 0))
         rows.append({
             "slot_id": s.id,
             "date": str(s.date),
@@ -95,11 +132,11 @@ def activity_report(*, order: str = "desc", **filters) -> list[dict]:
             "classroom": s.classroom.name if s.classroom_id else "",
             "subject": f"{s.subject.name} ({s.subject.code})",
             "instructor": s.instructor.full_name,
-            "updated": s.marked > 0,
-            "present": s.present,
-            "marked": s.marked,
-            "percentage": _pct(s.present, s.marked),
-            "updated_on": s.updated_at.isoformat() if s.marked else None,
+            "updated": marked > 0,
+            "present": present,
+            "marked": marked,
+            "percentage": _pct(present, marked),
+            "updated_on": s.updated_at.isoformat() if marked else None,
             "batch": s.batch.short_name or s.batch.name,
             "campus": s.batch.campus.name,
             "program": s.batch.program.name,
@@ -111,15 +148,43 @@ def activity_report(*, order: str = "desc", **filters) -> list[dict]:
     return rows
 
 
+ACTIVITY_CSV_HEADER = [
+    "Date", "Slot", "Classroom", "Subject", "Instructor", "Status",
+    "Percentage", "Present", "Marked", "Updated On", "Batch", "Center",
+    "Program", "Entry Date", "Entry User", "Remarks",
+]
+
+
+def _csv_datetime(iso) -> str:
+    """dd-mm-yy, h:mm AM/PM in India time, as the screen shows it."""
+    if not iso:
+        return ""
+    d = datetime.fromisoformat(iso).astimezone(INSTITUTE_TZ)
+    return f"{d:%d-%m-%y}, {d.hour % 12 or 12}:{d:%M} {'AM' if d.hour < 12 else 'PM'}"
+
+
+def activity_csv_row(r: dict) -> list:
+    return [
+        r["date"], r["time_slot"], r["classroom"], r["subject"],
+        r["instructor"], "Updated" if r["updated"] else "Not Updated",
+        f"{r['percentage']:g}%", r["present"], r["marked"],
+        _csv_datetime(r["updated_on"]), r["batch"], r["campus"],
+        r["program"], r["entry_date"] or "", r["entry_user"], r["remarks"],
+    ]
+
+
 # === Tab 4 — Remarks Report ==========================================
 
-def remarks_report(**filters) -> list[dict]:
-    """Slot-level remarks for a batch (optionally one subject).
+def remarks_slots(**filters):
+    """Slots for the remarks of a batch (optionally one subject).
     Newest first (client 2026-12-02), like the Activity report."""
-    qs = (_slot_qs(**filters)
-          .select_related("batch", "subject", "instructor", "time_slot")
-          .annotate(marked=Count("attendance_entries"))
-          .order_by("-date", "-time_slot__start_time", "-id"))
+    return (_slot_qs(**filters)
+            .select_related("batch", "subject", "instructor", "time_slot")
+            .order_by(*NEWEST_FIRST))
+
+
+def remarks_rows(slots) -> list[dict]:
+    counts = _mark_counts(slots)
     return [
         {
             "slot_id": s.id,
@@ -129,9 +194,22 @@ def remarks_report(**filters) -> list[dict]:
             "remarks": s.notes,
             "instructor": s.instructor.full_name,
             "batch": s.batch.short_name or s.batch.name,
-            "updated": s.marked > 0,
+            "updated": s.id in counts,
         }
-        for s in qs
+        for s in slots
+    ]
+
+
+REMARKS_CSV_HEADER = [
+    "Date", "Slot", "Subject", "Remarks", "Instructor", "Batch", "Status",
+]
+
+
+def remarks_csv_row(r: dict) -> list:
+    return [
+        r["date"], r["time_slot"], r["subject"], r["remarks"],
+        r["instructor"], r["batch"],
+        "Updated" if r["updated"] else "Not Updated",
     ]
 
 

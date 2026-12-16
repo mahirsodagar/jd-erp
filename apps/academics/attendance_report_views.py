@@ -14,7 +14,9 @@ from apps.master.models import Batch
 from . import attendance_reports as reports
 from . import shortage_letter
 from .permissions import has_perm
+from apps.common.csv_export import stream_csv_response, wants_csv
 from apps.common.filenames import content_disposition
+from apps.common.pagination import ClampedPagination
 
 
 def _can(user) -> bool:
@@ -43,14 +45,39 @@ def _common_filters(params) -> dict:
     }
 
 
+def _slot_report(request, qs, build, *, filename, header, csv_row):
+    """A slot report in one of three shapes:
+
+    * `?page=`       one page, `{count, next, previous, results}` (screen)
+    * `?output=csv`  every matching row, streamed
+    * neither        plain list of every row, for a web build older than
+                     the paging. Slow without filters.
+    """
+    if wants_csv(request):
+        return stream_csv_response(
+            filename, header, (csv_row(r) for r in reports.iter_rows(qs, build)))
+    if not request.query_params.get("page"):
+        return Response(list(reports.iter_rows(qs, build)))
+    paginator = ClampedPagination()
+    return paginator.get_paginated_response(
+        build(paginator.paginate_queryset(qs, request)))
+
+
+def _activity_response(request, filename, **filters):
+    return _slot_report(
+        request, reports.activity_slots(**filters), reports.activity_rows,
+        filename=filename, header=reports.ACTIVITY_CSV_HEADER,
+        csv_row=reports.activity_csv_row)
+
+
 class ActivityReportView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         if not _can(request.user):
             return _deny()
-        return Response(reports.activity_report(**_common_filters(
-            request.query_params)))
+        return _activity_response(request, "Activity Report",
+                                  **_common_filters(request.query_params))
 
 
 class InstructorLogView(APIView):
@@ -65,14 +92,15 @@ class InstructorLogView(APIView):
                         "academics.attendance.view_instructor_log"):
             return _deny()
         p = request.query_params
-        return Response(reports.activity_report(
+        return _activity_response(
+            request, "Instructor Log",
             instructor=pk,
             order="asc" if p.get("order") == "asc" else "desc",
             from_date=parse_date(p.get("from") or "") or None,
             to_date=parse_date(p.get("to") or "") or None,
             academic_year=_int(p, "academic_year"),
             campus=_int(p, "campus"),
-        ))
+        )
 
 
 class RemarksReportView(APIView):
@@ -82,12 +110,16 @@ class RemarksReportView(APIView):
         if not _can(request.user):
             return _deny()
         p = request.query_params
-        return Response(reports.remarks_report(
+        qs = reports.remarks_slots(
             batch=_int(p, "batch"),
             subject=_int(p, "subject"),
             from_date=parse_date(p.get("from") or "") or None,
             to_date=parse_date(p.get("to") or "") or None,
-        ))
+        )
+        return _slot_report(
+            request, qs, reports.remarks_rows, filename="Remarks Report",
+            header=reports.REMARKS_CSV_HEADER,
+            csv_row=reports.remarks_csv_row)
 
 
 class BatchWiseReportView(APIView):

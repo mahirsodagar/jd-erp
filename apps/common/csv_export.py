@@ -10,7 +10,7 @@ Endpoints opt in with `?output=csv`; see `wants_csv`.
 import csv
 from datetime import date, datetime
 
-from django.http import HttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 from django.utils import timezone
 
 from apps.common.filenames import content_disposition
@@ -40,4 +40,25 @@ def csv_response(filename: str, header, rows) -> HttpResponse:
     w = csv.writer(resp)
     w.writerow(header)
     w.writerows(rows)
+    return resp
+
+
+class _Echo:
+    def write(self, value):
+        return value
+
+
+def stream_csv_response(filename: str, header, rows) -> StreamingHttpResponse:
+    """Same file as `csv_response`, sent as it is built. For exports large
+    enough that the proxy would time out waiting for the whole file."""
+    w = csv.writer(_Echo())
+
+    def lines():
+        yield "\ufeff" + w.writerow(header)
+        for row in rows:
+            yield w.writerow(row)
+
+    resp = StreamingHttpResponse(
+        lines(), content_type="text/csv; charset=utf-8")
+    resp["Content-Disposition"] = content_disposition([filename], ".csv")
     return resp
