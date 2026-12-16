@@ -398,9 +398,11 @@ wrong amount.
 
 ### Auto-sending the application link
 
-`SMARTGATEWAY_AUTOSEND_APPLICATION_LINK` (default **False**) sends the
-application-form link the instant the fee settles. It is off by default
-because it messages a real lead with no human in the loop. Failures are
+`SMARTGATEWAY_AUTOSEND_APPLICATION_LINK` (default **True**) sends the
+application-form link the instant an online fee settles, once per lead. A
+fee recorded by hand does not trigger it. The payment success page also
+offers the form (`GET /api/public/pay/<token>/application/`) until it has
+been submitted. Failures are
 logged and swallowed — a flaky SMS gateway must not un-settle a payment
 that already happened.
 

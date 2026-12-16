@@ -144,13 +144,17 @@ def _application_fee_for_lead(lead: Lead, payment: dict) -> str:
 def _ensure_token(lead: Lead) -> uuid.UUID:
     """Generate or reuse the lead's application token. Reuses the existing
     one if present so resending gives the same link."""
-    if lead.application_token is None:
-        lead.application_token = uuid.uuid4()
-        lead.application_token_sent_at = timezone.now()
-        lead.save(update_fields=["application_token", "application_token_sent_at"])
-    else:
-        lead.application_token_sent_at = timezone.now()
-        lead.save(update_fields=["application_token_sent_at"])
+    # Conditional, so the auto-send and the payment success page asking at
+    # the same moment agree on one token.
+    Lead.objects.filter(pk=lead.pk, application_token__isnull=True).update(
+        application_token=uuid.uuid4(),
+    )
+    Lead.objects.filter(pk=lead.pk).update(
+        application_token_sent_at=timezone.now(),
+    )
+    lead.refresh_from_db(
+        fields=["application_token", "application_token_sent_at"],
+    )
     return lead.application_token
 
 

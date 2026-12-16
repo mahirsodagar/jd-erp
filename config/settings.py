@@ -386,10 +386,9 @@ SMARTGATEWAY_PUBLIC_BASE_URL = env(
 
 # Send the application-form link automatically the moment the fee is
 # paid, instead of waiting for a counsellor to click "Send application
-# link". Off by default: it messages a real lead with no human in the
-# loop.
+# link". On by default (client, 2026-12-16).
 SMARTGATEWAY_AUTOSEND_APPLICATION_LINK = env.bool(
-    "SMARTGATEWAY_AUTOSEND_APPLICATION_LINK", default=False,
+    "SMARTGATEWAY_AUTOSEND_APPLICATION_LINK", default=True,
 )
 
 # Settlement accounts (see apps/payments/routing.py for which fee goes

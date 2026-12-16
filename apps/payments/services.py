@@ -706,17 +706,19 @@ def _gateway_label(payment_request: PaymentRequest) -> str:
     return f"{name} — {routing.account_label(payment_request.account)}"
 
 
-def _mark_lead_fee_paid(payment_request: PaymentRequest, order: PaymentOrder) -> None:
+def _mark_lead_fee_paid(payment_request: PaymentRequest, order: PaymentOrder) -> bool:
     """Stamp the lead's application-fee fields from a settled order.
 
     This is the same state `LeadMarkFeePaidView` writes by hand, which is
     what unlocks `send_application_link`. Never overwrites an existing
     manual mark-paid — if accounts already reconciled it, a webhook
     arriving late must not clobber their reference.
+
+    Returns True only when this call is what marked the lead paid.
     """
     lead = payment_request.lead
     if lead is None or lead.application_fee_paid_at is not None:
-        return
+        return False
 
     lead.application_fee_paid_at = order.charged_at or timezone.now()
     lead.application_fee_amount = order.amount
@@ -745,6 +747,7 @@ def _mark_lead_fee_paid(payment_request: PaymentRequest, order: PaymentOrder) ->
         send_application_fee_receipt,
     )
     send_application_fee_receipt(lead)
+    return True
 
 
 def _record_installment_receipt(
@@ -842,41 +845,23 @@ def _record_other_fee_receipt(
     send_receipt_email(receipt)
 
 
-def _institute_key_for(lead) -> str:
-    """The INSTITUTE_PAYMENT_DETAILS key for this lead's campus.
-
-    Falls back to the single configured institute when there's exactly
-    one, which is the common single-tenant case.
-    """
-    code = getattr(getattr(lead.campus, "institute", None), "code", "") or ""
-    cfg = getattr(settings, "INSTITUTE_PAYMENT_DETAILS", {}) or {}
-    if code in cfg:
-        return code
-    return next(iter(cfg)) if len(cfg) == 1 else ""
-
-
 def _maybe_autosend_application_link(lead) -> None:
     """Send the application form link the moment the fee lands.
 
-    Off by default — this messages a real person with no human in the
-    loop, so it stays opt-in per environment via
-    SMARTGATEWAY_AUTOSEND_APPLICATION_LINK. Failures are logged, never
-    raised: the payment is already settled and must not be un-settled by
-    a flaky SMS gateway.
+    On by default (client, 2026-12-16); switch off per environment with
+    SMARTGATEWAY_AUTOSEND_APPLICATION_LINK=False. Failures are logged,
+    never raised: the payment is already settled and must not be
+    un-settled by a flaky SMS gateway.
     """
     if not getattr(settings, "SMARTGATEWAY_AUTOSEND_APPLICATION_LINK", False):
         return
     try:
-        from apps.leads.send_links import send_application_link
+        from apps.leads.send_links import (
+            lead_institute_key, send_application_link,
+        )
 
-        institute_key = _institute_key_for(lead)
-        if not institute_key:
-            logger.warning(
-                "payments: cannot autosend application link for lead %s — "
-                "no institute resolved.", lead.id,
-            )
-            return
-        send_application_link(lead=lead, institute_key=institute_key)
+        # Same institute the counsellor's Send button uses.
+        send_application_link(lead=lead, institute_key=lead_institute_key(lead))
     except Exception as e:
         logger.exception(
             "payments: autosend of application link failed for lead %s: %s",
@@ -994,12 +979,16 @@ def apply_order_body(order: PaymentOrder, body: dict) -> PaymentOrder:
         settle_paid_applicant_fee(payment_request, order)
 
     if payment_request.lead_id:
-        _mark_lead_fee_paid(payment_request, order)
+        newly_paid = _mark_lead_fee_paid(payment_request, order)
+        # Only when this payment is what paid the fee: a duplicate payment,
+        # or one staff already recorded by hand, must not message again.
         # After commit so the lead is definitely marked paid before
         # send_application_link re-reads it — that helper refuses to send
         # while the fee still looks unpaid.
         lead = payment_request.lead
-        transaction.on_commit(lambda: _maybe_autosend_application_link(lead))
+        if newly_paid:
+            transaction.on_commit(
+                lambda: _maybe_autosend_application_link(lead))
 
     return order
 

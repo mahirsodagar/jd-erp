@@ -498,6 +498,50 @@ class PublicPaymentReceiptView(APIView):
         return pdf_response(*found, payer=payer_name(pr))
 
 
+class PublicPaymentApplicationView(APIView):
+    """`GET /api/public/pay/<token>/application/` — the application form
+    to offer on the result page once the application fee is paid.
+
+    404 until the fee is settled (the page retries). `application_token`
+    is "" when there is no form to offer: already submitted, closed by
+    the counsellor, or expired. A submitted form is withheld because it
+    shows personal details (Aadhaar, address, parents) that a pay link,
+    which people forward to whoever is paying, must not open.
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request, token):
+        from apps.admissions.public_views import _resolve_lead
+        from apps.leads.send_links import _ensure_token
+
+        pr = (
+            PaymentRequest.objects
+            .select_related("lead", "lead__promoted_student")
+            .filter(
+                token=token, purpose=PaymentRequest.Purpose.APPLICATION_FEE,
+                status=PaymentRequest.Status.PAID,
+                lead__application_fee_paid_at__isnull=False,
+            )
+            .first()
+        )
+        if pr is None:
+            return Response({"detail": "This payment is not confirmed yet."},
+                            status=http.HTTP_404_NOT_FOUND)
+        lead = pr.lead
+        if (lead.application_locked_for_student
+                or getattr(lead, "promoted_student", None) is not None):
+            return Response({"application_token": ""})
+        if lead.application_token is None:
+            _ensure_token(lead)
+        try:
+            _resolve_lead(lead.application_token)
+        except Http404:  # link expired
+            return Response({"application_token": ""})
+        return Response({"application_token": str(lead.application_token)})
+
+
 class SmartGatewayStatusView(APIView):
     """Whether the gateway is configured, and in which mode.
 

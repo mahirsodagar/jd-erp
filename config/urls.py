@@ -11,7 +11,8 @@ from apps.leads.exam_views import (
     PublicExamStartView, PublicExamSubmitView, PublicExamView,
 )
 from apps.payments.views import (
-    ManualPayPageView, PayRedirectView, PayReturnView, PublicPaymentReceiptView,
+    ManualPayPageView, PayRedirectView, PayReturnView,
+    PublicPaymentApplicationView, PublicPaymentReceiptView,
     RazorpayWebhookView, ShortApplicationLinkView, ShortManualPayView,
     ShortPayLinkView, SmartGatewayWebhookView,
 )
@@ -56,6 +57,9 @@ urlpatterns = [
     # The payer's own copy of the receipt, offered on the result page.
     path("api/public/pay/<uuid:token>/receipt/",
          PublicPaymentReceiptView.as_view(), name="public-pay-receipt"),
+    # The application form, offered on the result page once the fee is paid.
+    path("api/public/pay/<uuid:token>/application/",
+         PublicPaymentApplicationView.as_view(), name="public-pay-application"),
     # SmartGateway webhook. No JWT — authenticated by the Basic
     # credentials configured in the SmartGateway dashboard.
     path("api/public/smartgateway/webhook/",

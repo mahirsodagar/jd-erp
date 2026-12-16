@@ -15,7 +15,8 @@ Two rules the PHP had implicitly and this makes explicit:
   so the drill-down can't be used to probe headcounts by URL.
 
 Counts are active enrolments (``Enrollment.Status.ACTIVE``) in the
-academic year flagged ``is_current``, counted over distinct students —
+academic year asked for with ``?academic_year=<id>``, by default the one
+flagged ``is_current``, counted over distinct students —
 the modern equivalent of the PHP's ``acad_year=25 and
 student_master.active_status=0``. With no current year configured,
 every count is 0 rather than an error, so the cards still render.
@@ -23,6 +24,7 @@ every count is 0 rather than an error, so the cards still render.
 
 from django.db.models import Count
 from rest_framework import status as http
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -44,8 +46,18 @@ def _allowed_campus_ids(user):
     return list(user.campuses.values_list("pk", flat=True))
 
 
-def _current_year():
-    return AcademicYear.objects.filter(is_current=True).first()
+def _year_for(request):
+    """The year in `?academic_year=<id>`, else the current one."""
+    raw = request.query_params.get("academic_year")
+    if not raw:
+        return AcademicYear.objects.filter(is_current=True).first()
+    year = (
+        AcademicYear.objects.filter(pk=raw).first()
+        if raw.isascii() and raw.isdigit() else None
+    )
+    if year is None:
+        raise ValidationError({"academic_year": "Unknown academic year."})
+    return year
 
 
 def _deny():
@@ -58,7 +70,8 @@ class CampusCardsView(APIView):
     """GET /api/master/dashboard/campuses/
 
     One row per visible campus: identity, image and the active-student
-    headcount for the current academic year.
+    headcount for the chosen academic year, plus the years to choose
+    from (sent here so the dashboard needs no master-data permission).
     """
 
     permission_classes = [IsAuthenticated]
@@ -74,7 +87,7 @@ class CampusCardsView(APIView):
         if allowed is not None:
             campuses = campuses.filter(pk__in=allowed)
 
-        year = _current_year()
+        year = _year_for(request)
         counts = {}
         if year:
             rows = (
@@ -87,8 +100,13 @@ class CampusCardsView(APIView):
             counts = {r["campus_id"]: r["total"] for r in rows}
 
         return Response({
+            "academic_year_id": year.pk if year else None,
             "academic_year": year.code if year else None,
             "academic_year_name": (year.full_name or year.code) if year else "",
+            "academic_years": [
+                {"id": y.pk, "name": y.full_name or y.code}
+                for y in AcademicYear.objects.all()
+            ],
             "campuses": [
                 {
                     "id": c.pk,
@@ -129,7 +147,7 @@ class CampusBatchesView(APIView):
         if allowed is not None and campus.pk not in allowed:
             return _deny()
 
-        year = _current_year()
+        year = _year_for(request)
         batches = []
         if year:
             rows = (
@@ -162,6 +180,7 @@ class CampusBatchesView(APIView):
                 "city": campus.city,
                 "image_url": signed_media_url(request, campus.image),
             },
+            "academic_year_id": year.pk if year else None,
             "academic_year": year.code if year else None,
             "academic_year_name": (year.full_name or year.code) if year else "",
             "student_count": sum(b["student_count"] for b in batches),
