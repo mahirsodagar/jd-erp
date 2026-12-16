@@ -8,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.common.pagination import paged_or_capped
 from apps.master.models import Batch, Subject
 
 from . import services
@@ -51,9 +52,8 @@ class CoursewareTopicListCreateView(APIView):
             qs = qs.filter(subject_id=v)
         if v := p.get("batch"):
             qs = qs.filter(batch_id=v)
-        return Response(CoursewareTopicSerializer(
-            qs, many=True, context={"request": request},
-        ).data)
+        return paged_or_capped(request, qs, CoursewareTopicSerializer,
+                               cap=None, view=self)
 
     def post(self, request):
         if not _can(request.user, "add"):

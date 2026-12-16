@@ -6,6 +6,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.common.csv_export import csv_response, fmt_date, wants_csv
+from apps.common.pagination import paged_or_capped
+
 from .models import Task
 from .serializers import TaskPatchSerializer, is_portal_account
 from .serializers import (
@@ -61,9 +64,31 @@ class TaskListCreateView(APIView):
         elif scope == "mine_assigned":
             qs = qs.filter(assignee=request.user)
 
+        # ?q= — task name / remarks / assignee / creator.
+        if q := (request.query_params.get("q") or "").strip():
+            qs = qs.filter(
+                Q(name__icontains=q) | Q(description__icontains=q)
+                | Q(assignee__full_name__icontains=q)
+                | Q(created_by__full_name__icontains=q))
+
         # ?all=1 forces the unscoped report view (still gated by perms in
         # _scope_for — non-perm users just get their normal scope).
-        return Response(TaskSerializer(qs, many=True, context={"request": request}).data)
+        if wants_csv(request):
+            return self._csv(qs)
+        return paged_or_capped(request, qs, TaskSerializer, cap=None, view=self)
+
+    def _csv(self, qs):
+        # Same columns as the legacy JD_ERP "Tasks Report.csv".
+        return csv_response("Tasks Report.csv", [
+            "Sl No", "Task Name", "Task Remark", "Task End Date", "Status",
+            "Task Assigned To", "Task Created By", "Created On",
+        ], ([
+            i, t.name, t.description, fmt_date(t.end_date),
+            t.get_status_display(),
+            t.assignee.full_name or t.assignee.username,
+            t.created_by.full_name or t.created_by.username,
+            fmt_date(t.created_at),
+        ] for i, t in enumerate(qs.iterator(chunk_size=500), start=1)))
 
     def post(self, request):
         # Tasks are a staff tool: student / parent portal logins can

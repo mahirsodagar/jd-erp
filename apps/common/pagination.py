@@ -56,12 +56,28 @@ class ClampedPagination(StandardPagination):
             return number  # "last", or junk DRF rejects itself
 
 
+def paged_rows(request, queryset, to_rows, *, view=None, extra=None):
+    """One `?page=` of `queryset` in the `{count, next, previous, results}`
+    envelope; `to_rows` turns the page's objects into JSON rows. `extra` is
+    a callable returning more envelope keys."""
+    # Dates tie all the time; without a unique last key the database may
+    # show a row on two pages and skip another.
+    ordering = queryset.query.order_by or queryset.model._meta.ordering
+    queryset = queryset.order_by(*ordering, "-pk")
+    paginator = ClampedPagination()
+    page = paginator.paginate_queryset(queryset, request, view=view)
+    response = paginator.get_paginated_response(to_rows(page))
+    if extra is not None:
+        response.data.update(extra())
+    return response
+
+
 def paged_or_capped(request, queryset, serializer_class, *, cap, view=None,
                     context=None, extra=None):
     """`?page=` opts into the `{count, next, previous, results}` envelope,
     which reaches every row. Without it the plain list capped at `cap`
-    stays, for the callers that still read the whole set (calendar,
-    dashboard, portal...).
+    (None = no cap) stays, for the callers that still read the whole set
+    (calendar, dashboard, portal...).
 
     `extra` is a callable returning more envelope keys (e.g. averages over
     the whole filtered set); it only runs for a paged request.
@@ -70,14 +86,7 @@ def paged_or_capped(request, queryset, serializer_class, *, cap, view=None,
     if not request.query_params.get("page"):
         return Response(serializer_class(
             queryset[:cap], many=True, context=context).data)
-    # Dates tie all the time; without a unique last key the database may
-    # show a row on two pages and skip another.
-    ordering = queryset.query.order_by or queryset.model._meta.ordering
-    queryset = queryset.order_by(*ordering, "-pk")
-    paginator = ClampedPagination()
-    page = paginator.paginate_queryset(queryset, request, view=view)
-    response = paginator.get_paginated_response(
-        serializer_class(page, many=True, context=context).data)
-    if extra is not None:
-        response.data.update(extra())
-    return response
+    return paged_rows(
+        request, queryset,
+        lambda page: serializer_class(page, many=True, context=context).data,
+        view=view, extra=extra)

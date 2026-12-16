@@ -29,6 +29,18 @@ PAGED_URLS = (
     "/api/audit-reports/faculty-feedback/",
     "/api/audit-reports/submissions/",
     "/api/audit-reports/zero-hour/",
+    "/api/academics/marks/",
+    "/api/leads/reports/followups/",
+    "/api/leads/reports/user-report/",
+    "/api/hr/relieving/",
+    "/api/hr/relieving/report/",
+    "/api/users/",
+    "/api/courseware/topics/",
+    "/api/leaves/reports/summary/?start_date=2026-01-01&end_date=2026-12-31",
+    "/api/student-leaves/",
+    "/api/student-leaves/report/",
+    "/api/student-documents/",
+    "/api/tasks/",
 )
 
 
@@ -65,7 +77,8 @@ class PagedListTests(TestCase):
     def test_every_list_answers_with_the_envelope(self):
         for url in PAGED_URLS:
             with self.subTest(url=url):
-                r = self.c.get(url, {"page": 1, "page_size": 10, "scope": "all"})
+                sep = "&" if "?" in url else "?"
+                r = self.c.get(f"{url}{sep}page=1&page_size=10&scope=all")
                 self.assertEqual(r.status_code, 200, r.content)
                 self.assertLessEqual({"count", "results"}, set(r.json()))
 
@@ -112,3 +125,44 @@ class PagedListTests(TestCase):
         data = self.c.get("/api/audit-reports/submissions/",
                           {"role": role.pk, "page": 2, "page_size": 10}).json()
         self.assertEqual((data["count"], len(data["results"])), (11, 1))
+
+    def test_tasks_search_pages_and_csv(self):
+        from apps.tasks.models import Task
+        for i in range(12):
+            Task.objects.create(
+                name=f"Poster {i}", description="print", end_date=date(2026, 8, 1),
+                assignee=self.admin, created_by=self.admin)
+        Task.objects.create(name="Other", end_date=date(2026, 8, 1),
+                            assignee=self.admin, created_by=self.admin)
+        data = self.c.get("/api/tasks/", {"q": "poster", "page": 2,
+                                          "page_size": 10}).json()
+        self.assertEqual((data["count"], len(data["results"])), (12, 2))
+        self.assertEqual(len(self.c.get("/api/tasks/").json()), 13)
+        csv = self.c.get("/api/tasks/", {"q": "poster", "output": "csv"})
+        lines = csv.content.decode("utf-8-sig").strip().splitlines()
+        self.assertEqual(len(lines), 13)
+        self.assertTrue(lines[0].startswith("Sl No,Task Name"))
+        self.assertIn("01-08-2026,Pending,admin,admin", lines[1])
+
+    def test_student_leave_report_pages_and_csv(self):
+        from apps.student_leaves.models import StudentLeaveApplication
+        for _ in range(11):
+            StudentLeaveApplication.objects.create(
+                student=self.student, leave_date=date(2026, 8, 1),
+                leave_edate=date(2026, 8, 2), student_remarks="fever",
+                batch_mentor_email="m@x.in")
+        url = "/api/student-leaves/report/"
+        data = self.c.get(url, {"page": 2, "page_size": 10}).json()
+        self.assertEqual((data["count"], len(data["results"])), (11, 1))
+        csv = self.c.get(url, {"output": "csv"})
+        lines = csv.content.decode("utf-8-sig").strip().splitlines()
+        self.assertEqual(len(lines), 12)
+        self.assertIn("AF-1,Riya,01-08-2026,02-08-2026,2,fever,Submitted", lines[1])
+
+    def test_user_report_page_keeps_the_period(self):
+        paged = self.c.get("/api/leads/reports/user-report/",
+                           {"page": 1, "period": "7d"}).json()
+        plain = self.c.get("/api/leads/reports/user-report/",
+                           {"period": "7d"}).json()
+        self.assertEqual(set(plain) - {"rows"},
+                         set(paged) - {"count", "next", "previous", "results"})

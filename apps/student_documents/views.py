@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import role_has
+from apps.common.pagination import paged_or_capped
 
 from . import services
 from .models import DocumentRequest
@@ -56,10 +57,8 @@ class DocumentRequestListView(APIView):
             qs = qs.filter(Exists(Enrollment.objects.filter(
                 student=OuterRef("student_id"), batch_id=v,
             )))
-        return Response(
-            DocumentRequestSerializer(qs, many=True,
-                                      context={"request": request}).data
-        )
+        return paged_or_capped(request, qs, DocumentRequestSerializer,
+                               cap=None, view=self)
 
 
 class DocumentRequestDecideView(APIView):

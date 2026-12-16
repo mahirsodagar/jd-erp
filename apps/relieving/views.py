@@ -9,6 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.common.pagination import paged_or_capped
 from apps.employees.models import Employee
 from apps.master.models import Institute
 
@@ -143,17 +144,28 @@ class RelievingListCreateView(APIView):
         ).prefetch_related("approvals__approver")
         if not (u.is_superuser or has_perm(u, "hr.relieving.view_all")):
             emp = _emp_of(u)
-            if emp is None:
-                return Response([])
-            qs = qs.filter(approvals__approver=emp).distinct()
+            qs = (qs.none() if emp is None
+                  else qs.filter(approvals__approver=emp).distinct())
         params = request.query_params
+        # Open applications whose pending level is the caller's. Means
+        # nothing for a login with no employee record, so it is ignored.
+        me = _emp_of(u)
+        if params.get("awaiting_me") == "1" and me is not None:
+            qs = qs.exclude(status__in=(
+                RelievingApplication.Status.COMPLETED,
+                RelievingApplication.Status.REJECTED,
+                RelievingApplication.Status.WITHDRAWN,
+            )).filter(pk__in=RelievingApproval.objects.filter(
+                approver=me, status=RelievingApproval.Status.PENDING,
+            ).values("application_id"))
         if v := params.get("status"):
             qs = qs.filter(status=v)
         if v := params.get("employee"):
             qs = qs.filter(employee_id=v)
         if v := params.get("application_type"):
             qs = qs.filter(application_type=v)
-        return Response(RelievingApplicationSerializer(qs[:500], many=True).data)
+        return paged_or_capped(request, qs, RelievingApplicationSerializer,
+                               cap=500, view=self)
 
     def post(self, request):
         u = request.user
@@ -432,6 +444,9 @@ class RelievingReportView(APIView):
 
         if (params.get("output") or "").lower() == "csv":
             return self._csv(qs)
+        if params.get("page"):
+            return paged_or_capped(request, qs, RelievingApplicationSerializer,
+                                   cap=5000, view=self)
         rows = RelievingApplicationSerializer(qs[:5000], many=True).data
         return Response({"count": len(rows), "rows": rows})
 

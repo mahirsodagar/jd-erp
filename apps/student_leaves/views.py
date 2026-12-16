@@ -14,6 +14,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import role_has
+from apps.common.csv_export import csv_response, fmt_date, wants_csv
+from apps.common.pagination import paged_or_capped
 
 from . import services
 from .models import StudentLeaveApplication
@@ -88,9 +90,7 @@ class StudentLeaveListView(APIView):
                                 status=http.HTTP_403_FORBIDDEN)
         else:
             emails = _mentor_emails(request.user)
-            if not emails:
-                return Response([])
-            q = Q()
+            q = Q(pk__in=[])  # no email → no leaves
             for e in emails:
                 q |= Q(batch_mentor_email__iexact=e)
             qs = qs.filter(q)
@@ -100,7 +100,8 @@ class StudentLeaveListView(APIView):
         if v := request.query_params.get("student"):
             qs = qs.filter(student_id=v)
         qs = _apply_student_filters(qs, request.query_params)
-        return Response(StudentLeaveApplicationSerializer(qs, many=True).data)
+        return paged_or_capped(request, qs, StudentLeaveApplicationSerializer,
+                               cap=None, view=self)
 
 
 class StudentLeaveReportView(APIView):
@@ -126,7 +127,26 @@ class StudentLeaveReportView(APIView):
         if v := params.get("status"):
             qs = qs.filter(status=v)
         qs = _apply_student_filters(qs, params)
-        return Response(StudentLeaveApplicationSerializer(qs[:5000], many=True).data)
+        if wants_csv(request):
+            return self._csv(qs)
+        return paged_or_capped(request, qs, StudentLeaveApplicationSerializer,
+                               cap=5000, view=self)
+
+    def _csv(self, qs):
+        # Legacy JD_ERP "Student Leave Report.csv" columns (minus "Action").
+        return csv_response("Student Leave Report.csv", [
+            "Sl No", "Student ID", "Student Name", "Leave Start Date",
+            "Leave End Date", "Days", "Leave Remarks", "Status",
+            "Approver Remarks", "Batch Mentor", "Module Mentor", "Campus",
+            "Created On",
+        ], ([
+            i, a.student.application_form_id, a.student.student_name,
+            fmt_date(a.leave_date), fmt_date(a.leave_edate), a.days,
+            a.student_remarks, a.get_status_display(), a.approver_remarks,
+            a.batch_mentor_email, a.module_mentor_email,
+            a.student.campus.name if a.student.campus_id else "",
+            fmt_date(a.created_at),
+        ] for i, a in enumerate(qs.iterator(chunk_size=500), start=1)))
 
 
 class StudentLeaveDecideView(APIView):

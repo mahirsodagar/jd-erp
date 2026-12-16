@@ -464,6 +464,10 @@ class LeadUserReportView(_ReportBase):
                 "Campus", "Source", "Followup Date", "Remarks",
                 "Next Followup Date", "Feedback", "Disposition", "Created By",
             ], rows())
+        if p.get("page"):
+            from apps.common.pagination import paged_rows
+            return paged_rows(request, qs, lambda page: [row(f) for f in page],
+                              view=self, extra=lambda: self._meta(self.window))
         return Response({**self._meta(self.window),
                          "rows": [row(f) for f in qs[:2000]]})
 

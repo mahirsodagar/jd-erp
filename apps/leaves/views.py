@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import HasPerm
-from apps.common.pagination import paged_or_capped
+from apps.common.pagination import paged_or_capped, paged_rows
 from apps.employees.models import Employee
 
 from .models import (
@@ -685,24 +685,30 @@ class LeaveReportSummaryView(APIView):
         if (params.get("output") or "").lower() == "csv":
             return self._csv(qs)
 
-        rows = [{
-            "id": a.id,
-            "emp_code": a.employee.emp_code,
-            "employee": a.employee.full_name,
-            "campus": a.employee.campus.name,
-            "department": a.employee.department.name,
-            "leave_type": a.leave_type.name,
-            "applied_for": a.leave_type.get_category_display(),
-            "from_date": a.from_date,
-            "to_date": a.to_date,
-            "count": str(a.count),
-            "reason": a.reason,
-            "status": a.get_status_display(),
-            "approver": a.approved_by.full_name if a.approved_by else "",
-            "approver_remarks": a.approver_remarks,
-            "applied_on": a.applied_on,
-            "decided_on": a.decided_on,
-        } for a in qs[:5000]]
+        def row(a):
+            return {
+                "id": a.id,
+                "emp_code": a.employee.emp_code,
+                "employee": a.employee.full_name,
+                "campus": a.employee.campus.name,
+                "department": a.employee.department.name,
+                "leave_type": a.leave_type.name,
+                "applied_for": a.leave_type.get_category_display(),
+                "from_date": a.from_date,
+                "to_date": a.to_date,
+                "count": str(a.count),
+                "reason": a.reason,
+                "status": a.get_status_display(),
+                "approver": a.approved_by.full_name if a.approved_by else "",
+                "approver_remarks": a.approver_remarks,
+                "applied_on": a.applied_on,
+                "decided_on": a.decided_on,
+            }
+
+        if params.get("page"):
+            return paged_rows(request, qs, lambda page: [row(a) for a in page],
+                              view=self)
+        rows = [row(a) for a in qs[:5000]]
         return Response({"count": len(rows), "rows": rows})
 
     def _csv(self, qs):

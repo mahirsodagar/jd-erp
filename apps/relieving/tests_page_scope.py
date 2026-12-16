@@ -117,3 +117,18 @@ class RelievingPageScopeTests(TestCase):
         self.assertIn("Manager 4 date", header)
         self.assertEqual(len(rows), 2)
         self.assertIn("Mgr1,Academic Manager,Pending", body)  # L1 columns
+
+    def test_awaiting_me_is_filtered_and_counted_on_the_server(self):
+        url = "/api/hr/relieving/"
+        q = {"page": 1, "awaiting_me": 1}
+        c = self._client(self.m1)
+        self.assertEqual(c.get(url, q).json()["count"], 2)
+        app = RelievingApplication.objects.first()
+        app.approvals.filter(approver=self.m1).update(status="APPROVED")
+        self.assertEqual(c.get(url, q).json()["count"], 1)
+        self.assertEqual(c.get(url, {"page": 1}).json()["count"], 2)
+        RelievingApplication.objects.update(status="WITHDRAWN")
+        self.assertEqual(c.get(url, q).json()["count"], 0)
+        # Not an approver, and a login with no employee: an empty page.
+        for who in (self.outsider, self.reporter):
+            self.assertEqual(self._client(who).get(url, q).json()["count"], 0)

@@ -31,6 +31,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.common.csv_export import csv_response, fmt_date, wants_csv
+from apps.common.pagination import paged_rows
 
 from .models import Lead, LeadFollowup
 from .permissions import filter_visible
@@ -152,6 +153,9 @@ class FollowupReportView(APIView):
                 "Feedback", "Disposition", "Remarks", "Campus", "Program",
                 "Assigned To", "Created By",
             ], rows())
+        if request.query_params.get("page"):
+            return paged_rows(request, qs, lambda page: [_row(f) for f in page],
+                              view=self)
         return Response([_row(f) for f in qs[:2000]])
 
 

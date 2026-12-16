@@ -1305,7 +1305,7 @@ class MarksListCreateView(APIView):
             qs = qs.filter(published=True)
         elif params.get("published") == "0":
             qs = qs.filter(published=False)
-        return Response(MarksEntrySerializer(qs[:1000], many=True).data)
+        return paged_or_capped(request, qs, MarksEntrySerializer, cap=1000, view=self)
 
     def post(self, request):
         u = request.user

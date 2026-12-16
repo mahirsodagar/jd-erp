@@ -24,6 +24,7 @@ from apps.audit.events import (
     record_password_reset_requested,
     record_password_reset_completed,
 )
+from apps.common.pagination import paged_or_capped
 from apps.common.throttles import (
     ForgotPasswordThrottle,
     LoginRateThrottle,
@@ -161,9 +162,7 @@ class UserListCreateView(APIView):
         elif params.get("active") == "0":
             qs = qs.filter(is_active=False)
 
-        return Response(
-            UserSerializer(qs, many=True, context={"request": request}).data
-        )
+        return paged_or_capped(request, qs, UserSerializer, cap=None, view=self)
 
     def post(self, request):
         # Creating a user with roles / is_staff / campuses needs the same
