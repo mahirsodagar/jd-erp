@@ -408,6 +408,7 @@ cd /var/www/jd-erp
 sudo -u www-data venv/bin/python manage.py migrate                      # leads.0020
 sudo -u www-data venv/bin/python manage.py migrate_permissions --dry-run # leads.mail.* keys
 sudo -u www-data venv/bin/python manage.py migrate_permissions
+sudo -u www-data venv/bin/python manage.py seed_website_maps            # campus / course / form maps; without it every mail errors
 sudo -u www-data venv/bin/python manage.py seed_lead_mail_rules         # website / tawk / ignore rules
 sudo -u www-data venv/bin/python manage.py fetch_lead_emails            # parks the cursor at the newest mail
 ```

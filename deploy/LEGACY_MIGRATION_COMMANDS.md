@@ -148,6 +148,7 @@ sudo -u www-data -H env HOME=/tmp HM_MODE=import HM_FILE=/tmp/hm.json HM_DRY=1 v
 sudo -u www-data -H env HOME=/tmp HM_MODE=import HM_FILE=/tmp/hm.json venv/bin/python manage.py shell < $H/hostinger_masters.py
 rm /tmp/hm.json
 $A migrate_permissions
+$A seed_website_maps && $A seed_lead_mail_rules  # leads mailbox: campus/course maps + routing rules
 systemctl start jd-erp.service
 ```
 The expected counts are 8 campuses, 60 programs, 53 program years, 21 departments, 38 designations and 131 employees. A few "created city" lines are normal: those are towns that staff addresses use but the seeded list does not include.
@@ -175,6 +176,7 @@ tar xzf $H/hm-media.tgz -C media && chown -R www-data:www-data media
 sudo -u www-data -H env HOME=/tmp HM_MODE=import HM_FILE=/tmp/hm.json venv/bin/python manage.py shell < $H/hostinger_masters.py
 rm /tmp/hm.json
 $A migrate_permissions                           # add-only: new permission keys
+$A seed_website_maps && $A seed_lead_mail_rules  # leads mailbox: campus/course maps + routing rules
 R=/var/www/jd-erp-legacy/reports                 # lists with student names: stay on the VPS
 install -d -o www-data -g www-data -m 750 $R
 $A legacy_import all --dry-run --report-dir $R   # trial: does everything, then undoes it

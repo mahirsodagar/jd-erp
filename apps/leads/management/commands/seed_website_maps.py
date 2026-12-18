@@ -14,7 +14,7 @@ from apps.leads.models import WebsiteValueMap
 from apps.leads.website_webhook import WILDCARD, normalise
 from apps.master.models import Campus, LeadSource, Program
 
-# website select_1 → Campus.code
+# website select_1 → Campus.code (a tuple = first code that exists)
 CAMPUSES = {
     "Bangalore": "BLR",
     "Bengaluru": "BLR",
@@ -22,7 +22,7 @@ CAMPUSES = {
     "Cochin": "COK",
     "Kochi": "COK",
     "Hyderabad": "HYD",
-    "Vijayawada": "BZA",
+    "Vijayawada": ("VJY", "BZA"),
     WILDCARD: "BLR",
 }
 
@@ -83,9 +83,18 @@ class Command(BaseCommand):
     help = "Seed WebsiteValueMap (campus / program / source) for the website webhook. Idempotent."
 
     def handle(self, *args, **opts):
-        self._seed("campus", CAMPUSES, lambda code: Campus.objects.filter(code=code).first(), "campus")
+        self._seed("campus", CAMPUSES, self._campus, "campus")
         self._seed("source", SOURCES, lambda slug: LeadSource.objects.filter(slug=slug).first(), "source")
         self._seed("program", PROGRAMS, lambda name: Program.objects.filter(name__iexact=name).first(), "program")
+
+    @staticmethod
+    def _campus(codes):
+        """Vijayawada is VJY on the live servers, BZA on older databases."""
+        for code in (codes,) if isinstance(codes, str) else codes:
+            campus = Campus.objects.filter(code=code).first()
+            if campus is not None:
+                return campus
+        return None
 
     def _seed(self, kind, table, find, fk):
         done = skipped = 0

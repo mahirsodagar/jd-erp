@@ -3,6 +3,9 @@
 Payloads below are trimmed copies of real rows from the legacy log.txt.
 """
 
+from io import StringIO
+
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -161,6 +164,17 @@ class WebsiteWebhookTests(TestCase):
         self.assertFalse(r.data["ok"])
         self.assertIn("seed_website_maps", WebsiteLeadEvent.objects.get().error)
         self.assertEqual(Lead.objects.count(), 0)
+
+    def test_seed_maps_vijayawada_under_either_code(self):
+        for code in ("VJY", "BZA"):
+            with self.subTest(code=code):
+                WebsiteValueMap.objects.all().delete()
+                campus = Campus.objects.create(name="Vijayawada", code=code)
+                call_command("seed_website_maps", stdout=StringIO(), stderr=StringIO())
+                row = WebsiteValueMap.objects.get(kind="campus", website_value="vijayawada")
+                self.assertEqual(row.campus, campus)
+                WebsiteValueMap.objects.all().delete()
+                campus.delete()
 
     # -- helper ------------------------------------------------------------
 

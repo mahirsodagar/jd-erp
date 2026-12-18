@@ -105,6 +105,14 @@ Run on the new VPS as root: `sudo bash /home/mahir/deploy/env-fingerprint.sh`. T
 
 The old VPS clock is **UTC** and the new VPS clock is **IST**. The old reminder job (`30 3 * * *`) therefore really runs at **09:00 IST**. To keep the same time, the new VPS uses `0 9 * * *`.
 
+First load the leads mailbox maps and rules. Without them every lead email shows "No campus mapping for ...":
+
+```
+cd /var/www/jd-erp
+sudo -u www-data -H env HOME=/tmp venv/bin/python manage.py seed_website_maps
+sudo -u www-data -H env HOME=/tmp venv/bin/python manage.py seed_lead_mail_rules
+```
+
 `sudo crontab -u www-data -e`, then remove the leading `#` from these three lines:
 
 ```

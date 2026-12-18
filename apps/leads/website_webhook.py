@@ -53,7 +53,8 @@ CAMPUS_COURSE_FIELD = {
     "GOA": "select_4",
     "COK": "select_5",
     "HYD": "select_6",
-    "BZA": "select_7",
+    "VJY": "select_7",
+    "BZA": "select_7",  # Vijayawada on older databases
 }
 COURSE_FIELDS = ("select_3", "select_4", "select_5", "select_6", "select_7")
 
