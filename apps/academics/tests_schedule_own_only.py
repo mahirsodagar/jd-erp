@@ -1,5 +1,6 @@
 """Timetable list (2026-11-26): staff holding only `academics.schedule.view`
-see their OWN classes; `academics.schedule.view_all` opens everyone's."""
+see their OWN classes; `academics.schedule.view_all` opens everyone's.
+The Calendar (`?calendar=1`, 2026-12-21) shows every faculty's sessions."""
 
 from datetime import date, time
 
@@ -62,10 +63,10 @@ class ScheduleOwnOnlyTests(TestCase):
                              "academics.schedule.view_all")
         cls.no_employee = _user_with("clerk", "academics.schedule.view")
 
-    def _ids(self, user):
+    def _ids(self, user, **extra):
         c = APIClient()
         c.force_authenticate(user)
-        r = c.get(reverse("schedule-list-create"), {"from": "2026-07-01", "to": "2026-07-01"})
+        r = c.get(reverse("schedule-list-create"), {"from": "2026-07-01", "to": "2026-07-01", **extra})
         self.assertEqual(r.status_code, 200, r.content)
         return sorted(s["id"] for s in r.json())
 
@@ -84,3 +85,42 @@ class ScheduleOwnOnlyTests(TestCase):
         r = c.get(reverse("schedule-list-create"),
                   {"instructor": self.theirs.instructor_id})
         self.assertEqual(r.json(), [])
+
+    # --- calendar -----------------------------------------------------
+
+    def _faculty(self):
+        self.ann.roles.first().permissions.add(
+            _perm("academics.schedule.view_calendar"))
+        return self.ann
+
+    def test_calendar_shows_every_facultys_sessions(self):
+        ann = self._faculty()
+        self.assertEqual(self._ids(ann, calendar=1),
+                         sorted([self.mine.pk, self.theirs.pk]))
+        # The Timetable list stays own-only.
+        self.assertEqual(self._ids(ann), [self.mine.pk])
+
+    def test_calendar_instructor_filter(self):
+        self.assertEqual(
+            self._ids(self._faculty(), calendar=1,
+                      instructor=self.theirs.instructor_id),
+            [self.theirs.pk])
+
+    def test_calendar_flag_needs_the_calendar_key(self):
+        self.assertEqual(self._ids(self.ann, calendar=1), [self.mine.pk])
+
+    def test_own_campus_only_user_sees_only_their_campuses(self):
+        ann = self._faculty()
+        ann.campus_access = ann.CampusAccess.OWN
+        ann.save(update_fields=["campus_access"])
+        self.assertEqual(len(self._ids(ann, calendar=1)), 2)
+        ann.campuses.clear()
+        self.assertEqual(self._ids(ann, calendar=1), [])
+
+    def test_calendar_does_not_open_other_peoples_slots_for_edit(self):
+        ann = self._faculty()
+        c = APIClient()
+        c.force_authenticate(ann)
+        r = c.patch(reverse("schedule-detail", args=[self.theirs.pk]),
+                    {"notes": "x"}, format="json")
+        self.assertEqual(r.status_code, 403)

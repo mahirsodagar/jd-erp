@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.common.media_urls import signed_media_url
+from apps.common.media_urls import SignedFilesMixin, signed_media_url
 
 from apps.common.file_validation import (
     DOCUMENT_MIMES, IMAGE_MIMES, PHOTO_MIMES, SecureFileField,
@@ -185,7 +185,9 @@ class RosterEntrySerializer(serializers.Serializer):
 
 # === G.3 — Assignments + Marks ======================================
 
-class AssignmentSerializer(serializers.ModelSerializer):
+class AssignmentSerializer(SignedFilesMixin, serializers.ModelSerializer):
+    signed_files = ("attachment", "image")
+
     subject_name = serializers.CharField(source="subject.name", read_only=True)
     subject_code = serializers.CharField(source="subject.code", read_only=True)
     program_name = serializers.CharField(source="program.name", read_only=True,
@@ -290,7 +292,9 @@ class AssignmentSerializer(serializers.ModelSerializer):
         ).count()
 
 
-class AssignmentSubmissionSerializer(serializers.ModelSerializer):
+class AssignmentSubmissionSerializer(SignedFilesMixin, serializers.ModelSerializer):
+    signed_files = ("file",)
+
     student_name = serializers.CharField(source="student.student_name", read_only=True)
     application_form_id = serializers.CharField(
         source="student.application_form_id", read_only=True,

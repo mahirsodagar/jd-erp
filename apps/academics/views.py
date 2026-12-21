@@ -35,6 +35,8 @@ from .models import (
     AlumniRecord, Assignment, AssignmentSubmission, Attendance,
     Certificate, Lesson, MarksEntry, ScheduleSlot,
 )
+from apps.accounts.permissions import own_campus_only
+
 from .permissions import ScheduleAccess, TimetableAccess, has_perm
 from .timetable_notify import (
     notify_batch_published, notify_batch_removed, notify_slot,
@@ -78,7 +80,7 @@ def _scope(qs, user):
 
 
 def _read_scope(qs, user):
-    """What the Timetable / Calendar pages list (2026-11-26): everything
+    """What the Timetable page lists (2026-11-26): everything
     for `academics.schedule.view_all` holders (admin roles, HoD), only
     the caller's OWN classes for everyone else — a faculty member with
     the plain `view` key sees their timetable, not the whole campus's.
@@ -91,6 +93,22 @@ def _read_scope(qs, user):
     return qs.filter(instructor=emp)
 
 
+#: Longest from–to range the calendar gets without the list's row cap.
+CALENDAR_MAX_DAYS = 42
+
+
+def _calendar_scope(qs, user):
+    """What the Calendar page shows (`?calendar=1`, 2026-12-21): every
+    faculty member's sessions for anyone holding `view_calendar`. Only
+    `master.campus.view_own_only` narrows it, to the user's campuses.
+    Reading only: edit / delete keep `_scope`."""
+    if not has_perm(user, "academics.schedule.view_calendar"):
+        return _read_scope(qs, user)
+    if own_campus_only(user):
+        return qs.filter(batch__campus__in=user.campuses.all())
+    return qs
+
+
 # --- Schedule slot CRUD -----------------------------------------------
 
 class ScheduleSlotListCreateView(APIView):
@@ -100,8 +118,18 @@ class ScheduleSlotListCreateView(APIView):
         qs = ScheduleSlot.objects.select_related(
             "batch", "batch__campus", "subject", "instructor", "classroom", "time_slot",
         )
-        qs = _read_scope(qs, request.user)
         params = request.query_params
+        cap = 1000
+        if _truthy(params.get("calendar", "")):
+            qs = _calendar_scope(qs, request.user)
+            # Everyone's week can pass the cap, and a cut-off calendar
+            # would silently miss the last days. Short ranges only.
+            start = parse_date(params.get("from") or "")
+            end = parse_date(params.get("to") or "")
+            if start and end and (end - start).days <= CALENDAR_MAX_DAYS:
+                cap = None
+        else:
+            qs = _read_scope(qs, request.user)
         if v := params.get("campus"):
             qs = qs.filter(batch__campus_id=v)
         if v := params.get("batch"):
@@ -124,7 +152,7 @@ class ScheduleSlotListCreateView(APIView):
             if v := params.get("to"):
                 if d := parse_date(v):
                     qs = qs.filter(date__lte=d)
-        return paged_or_capped(request, qs, ScheduleSlotSerializer, cap=1000, view=self)
+        return paged_or_capped(request, qs, ScheduleSlotSerializer, cap=cap, view=self)
 
     def post(self, request):
         s = ScheduleSlotSerializer(data=request.data)

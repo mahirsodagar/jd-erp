@@ -56,6 +56,22 @@ def signed_media_url(request, filefield, *, download_name: str = "") -> str | No
     return request.build_absolute_uri(path) if request is not None else path
 
 
+class SignedFilesMixin:
+    """For a ModelSerializer whose file field is itself what the page
+    links to: the fields named in `signed_files` are written as uploads
+    but read back as signed links, never as the blocked /media/ URL."""
+
+    signed_files: tuple[str, ...] = ()
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        for name in self.signed_files:
+            if name in data:
+                data[name] = signed_media_url(request, getattr(instance, name))
+        return data
+
+
 def public_media_url(request, filefield) -> str | None:
     """The plain /media/ URL — ONLY for paths nginx keeps public
     (institute logos)."""

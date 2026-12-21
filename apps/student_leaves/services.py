@@ -42,8 +42,9 @@ def apply_leave(*, student, leave_date: date, leave_edate: date,
         module_mentor_email=module_mentor_email or "",
         cc_emails=cc_emails or [],
     )
-    from .notifications import send_leave_applied
-    # After commit, so a rolled-back create never mails the mentor.
+    from .notifications import bell_leave_applied, send_leave_applied
+    # After commit, so a rolled-back create never reaches the mentor.
+    transaction.on_commit(lambda: bell_leave_applied(app))
     transaction.on_commit(lambda: send_leave_applied(app))
     return app
 
@@ -64,8 +65,9 @@ def decide_leave(*, application: StudentLeaveApplication,
     application.save(update_fields=[
         "status", "approver_remarks", "decided_by", "decided_at", "updated_at",
     ])
+    from .notifications import bell_leave_decided, send_leave_accepted
+    transaction.on_commit(lambda: bell_leave_decided(application))
     if decision == StudentLeaveApplication.Status.APPROVED:
-        from .notifications import send_leave_accepted
         # After commit, so a rolled-back decision never mails the student.
         transaction.on_commit(lambda: send_leave_accepted(application))
     return application

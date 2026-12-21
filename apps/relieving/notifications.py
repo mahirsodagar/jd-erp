@@ -10,6 +10,12 @@ Legacy sent four mails:
                cc final approver, experience letter PDF attached
                                                     (experience_letter_employee)
 
+Bell: whoever has to decide next is told when it becomes their turn
+(on apply, then after each approval); the applicant is told the outcome;
+on completion HR is told the experience letter is waiting to be sent. It
+is NOT sent automatically: HR holds it until settlement (user decision,
+2026-12-21).
+
 Legacy hard-coded the four approver addresses; here the chain is the
 per-application snapshot in `RelievingApproval`, taken from the
 institute's Relieving Managers master (L1–L4). A PART_TIME application
@@ -25,11 +31,17 @@ application) with the transport's verdict. Delivery never raises — a mail
 failure must not undo an approval or a finalization.
 """
 
-from apps.notifications.models import NotificationDispatchLog
+import logging
+
+from django.contrib.auth import get_user_model
+
+from apps.notifications.inapp import notify, user_by_email
+from apps.notifications.models import InAppNotification, NotificationDispatchLog
 
 from .letters import render_experience_letter, render_relieving_letter
-from .models import RelievingApproval
+from .models import RelievingApplication, RelievingApproval
 
+logger = logging.getLogger(__name__)
 
 # System e-mail keys (apps.notifications.registry; wording editable under
 # Communication → System Emails) also registered in
@@ -101,8 +113,7 @@ def _safe_send(**kw) -> NotificationDispatchLog | None:
     try:
         return _send(**kw)
     except Exception:  # pragma: no cover — defensive
-        import logging
-        logging.getLogger(__name__).exception(
+        logger.exception(
             "Relieving email %s failed for application %s",
             kw.get("template"), getattr(kw.get("application"), "pk", None),
         )
@@ -118,7 +129,70 @@ def _kind(application) -> tuple[str, str]:
     return "Full-time to Part-time", "Last Working Date as Full-time"
 
 
+def _login_of(employee):
+    return employee.user_account or user_by_email(employee.email_primary)
+
+
+def bell_next_approver(application) -> int:
+    """Tell the approver whose turn it is. Nothing to do once the
+    application is rejected, withdrawn or fully approved."""
+    if application.status not in (
+        RelievingApplication.Status.SUBMITTED,
+        RelievingApplication.Status.IN_REVIEW,
+    ):
+        return 0
+    row = (application.approvals
+           .filter(status=RelievingApproval.Status.PENDING)
+           .select_related("approver__user_account")
+           .order_by("level").first())
+    if row is None or row.approver is None:
+        return 0
+    emp = application.employee
+    noun, caption = _kind(application)
+    return notify(
+        [_login_of(row.approver)],
+        kind=InAppNotification.Kind.OTHER,
+        title=f"{noun} application from {emp.full_name} needs your approval",
+        body=f"{caption}: {application.last_working_date_requested:%d %b %Y}. "
+             f"{application.reason or ''}".strip(),
+        link="/hr/relieving/dashboard",
+    )
+
+
+def _bell_applicant(application, *, title: str, body: str) -> int:
+    return notify(
+        [_login_of(application.employee)], kind=InAppNotification.Kind.OTHER,
+        title=title, body=body, link="/hr/relieving",
+    )
+
+
+def bell_experience_letter_due(application) -> int:
+    """Tell the people who can send the experience letter that it is
+    waiting: holders of `hr.relieving.finalize` who can also open the
+    application (view-all, or an approver on it). Superusers only when
+    nobody else can act."""
+    users = get_user_model().objects.filter(is_active=True)
+    holders = users.filter(roles__permissions__key="hr.relieving.finalize")
+    can_open = (
+        set(users.filter(roles__permissions__key="hr.relieving.view_all")
+            .values_list("pk", flat=True))
+        | set(application.approvals.filter(approver__user_account__isnull=False)
+              .values_list("approver__user_account_id", flat=True))
+    )
+    ids = set(holders.values_list("pk", flat=True)) & can_open
+    if not ids:
+        ids = set(users.filter(is_superuser=True).values_list("pk", flat=True))
+    return notify(
+        ids, kind=InAppNotification.Kind.OTHER,
+        title=f"Experience letter to send: {application.employee.full_name}",
+        body="Relieving is complete. Open the application and click "
+             "Send experience letter when it can be released.",
+        link="/hr/relieving/dashboard?status=COMPLETED",
+    )
+
+
 def notify_submitted(application) -> None:
+    bell_next_approver(application)
     emp = application.employee
     approvers = _approver_emails(application)
     if not approvers:
@@ -137,11 +211,14 @@ def notify_submitted(application) -> None:
 
 
 def notify_rejected(application) -> None:
-    emp = application.employee
+    noun, _ = _kind(application)
+    _bell_applicant(
+        application, title=f"{noun} application rejected",
+        body=application.rejection_reason or "",
+    )
     approvers = _approver_emails(application)
     if not approvers:
         return
-    noun, _ = _kind(application)
     _safe_send(
         template=TPL_REJECTED, application=application,
         to=approvers[0], cc=_join(approvers[1:]),
@@ -154,11 +231,12 @@ def notify_rejected(application) -> None:
 
 
 def notify_completed(application) -> None:
-    """RELIEVING: email the relieving letter to the employee. The
-    experience letter is not sent here — HR sends it from its own button
-    (legacy parity), see `send_experience_letter`. PART_TIME: a plain
-    approval mail to the employee, cc the four approvers, so HR knows to
-    update the employee record."""
+    """RELIEVING: email the relieving letter to the employee (no bell:
+    their login is closed by now) and tell HR the experience letter is
+    waiting — HR sends that from its own button, see
+    `send_experience_letter`. PART_TIME: a plain approval mail to the
+    employee, cc the four approvers, so HR knows to update the employee
+    record."""
     emp = application.employee
     approvers = _approver_emails(application)
     last_day = (application.last_working_date_approved
@@ -166,6 +244,10 @@ def notify_completed(application) -> None:
     inst_name = emp.institute.name
 
     if not application.is_relieving:
+        _bell_applicant(
+            application, title="Full-time to Part-time application approved",
+            body=f"Last working date as full-time: {last_day:%d %b %Y}.",
+        )
         to = emp.email_primary or emp.email_alternate
         if not to:
             return
@@ -175,6 +257,8 @@ def notify_completed(application) -> None:
             context={"Last_Working_Date": f"{last_day:%d %b %Y}"},
         )
         return
+
+    bell_experience_letter_due(application)
 
     personal = emp.email_alternate or emp.email_primary
     if not personal:

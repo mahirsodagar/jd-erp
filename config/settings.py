@@ -166,7 +166,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.accounts.authentication.AuditedJWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticated",
@@ -798,10 +798,9 @@ ADMISSIONS_CAMPUS_INBOXES = {
     "HYD": env("ADMISSIONS_INBOX_HYD", default="hyderabad@jdinstitute.edu.in"),
 }
 
-# Purpose: Leaves — student leave mail (applied → mentor, approved →
-# student) and employee leave / comp-off mail CC the leave inbox of the
-# student's / employee's campus. LEAVES_HR_INBOX (further up) is the
-# fallback for a campus not listed here.
+# Purpose: Leaves — employee leave / comp-off mail CCs the leave inbox of
+# the employee's campus. Student leave mail does NOT (client, 2026-12-21).
+# LEAVES_HR_INBOX (further up) is the fallback for a campus not listed here.
 LEAVE_CAMPUS_INBOXES = {
     "BLR": env("LEAVE_INBOX_BLR", default="leave@jdinstitute.edu.in"),
     "GOA": env("LEAVE_INBOX_GOA", default="leave.goa@jdinstitute.edu.in"),

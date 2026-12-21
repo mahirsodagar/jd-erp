@@ -1,5 +1,5 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
-from apps.common.media_urls import signed_media_url
+from apps.common.media_urls import SignedFilesMixin, signed_media_url
 from rest_framework import serializers
 
 from apps.common.file_validation import (
@@ -67,6 +67,8 @@ class StudentDetailSerializer(serializers.ModelSerializer):
     # Display names for the linkage ids on the detail page's Record card
     # (ids alone meant nothing to staff — client 2026-11-21).
     user_account_name = serializers.SerializerMethodField()
+    # "Last edited by" on the Record card.
+    updated_by_name = serializers.SerializerMethodField()
     lead_origin_name = serializers.CharField(
         source="lead_origin.name", read_only=True, default="",
     )
@@ -107,7 +109,8 @@ class StudentDetailSerializer(serializers.ModelSerializer):
             "application_fee_mode", "application_fee_ref",
             "application_fee_recorded_by_name",
             "registration_payment", "applicant_fees",
-            "created_by", "created_on", "updated_by", "updated_on",
+            "created_by", "created_on", "updated_by", "updated_by_name",
+            "updated_on",
         ]
         read_only_fields = [
             "id", "application_form_id",
@@ -116,7 +119,8 @@ class StudentDetailSerializer(serializers.ModelSerializer):
             "portal_username", "portal_password", "is_dropout",
             "registration_payment",
             "applicant_fees",
-            "created_by", "created_on", "updated_by", "updated_on",
+            "created_by", "created_on", "updated_by", "updated_by_name",
+            "updated_on",
             "campus_name", "program_name", "course_name",
             "institute_name", "academic_year_code", "photo_url",
             "current_city_name", "current_state_name",
@@ -185,6 +189,10 @@ class StudentDetailSerializer(serializers.ModelSerializer):
             return ""
         u = obj.user_account
         return (u.full_name or "").strip() or u.username
+
+    def get_updated_by_name(self, obj):
+        from apps.fees.services.pdf import user_display_name
+        return user_display_name(obj.updated_by)
 
     def get_portal_username(self, obj):
         # Only surface to staff — students shouldn't see their own row
@@ -294,10 +302,12 @@ class StudentHRUpdateSerializer(serializers.ModelSerializer):
         ]
 
 
-class StudentDocumentSerializer(serializers.ModelSerializer):
+class StudentDocumentSerializer(SignedFilesMixin, serializers.ModelSerializer):
+    signed_files = ("file",)
+
     # Magic-byte validated: certificates / marksheets are PDFs or photos
     # of them. HTML/SVG/executables renamed to .pdf are refused before
-    # they reach storage (nginx serves /media/ publicly).
+    # they reach storage.
     file = SecureFileField(
         allowed_mimes=PHOTO_OR_PDF_MIMES, max_size_mb=10,
         required=False, allow_null=True,

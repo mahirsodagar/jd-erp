@@ -42,6 +42,21 @@ _BULK_SMS_MESSAGE_SUBSTITUTIONS = (
 )
 
 
+def _bulksms_mobile(phone: str) -> str:
+    """The bare 10-digit mobile BulkSMS wants. It answers "Invalid Mobile
+    Number" to +91XXXXXXXXXX, which is how many numbers are stored.
+    Anything that is not an Indian mobile is passed on as digits, for the
+    gateway to judge."""
+    digits = "".join(c for c in (phone or "") if c.isdigit())
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if len(digits) == 12 and digits.startswith("91"):
+        return digits[2:]
+    if len(digits) == 11 and digits.startswith("0"):
+        return digits[1:]
+    return digits
+
+
 def _bulksms_safe_message(text: str) -> str:
     """Apply BulkSMS's required body substitutions before URL-encoding."""
     out = text
@@ -120,7 +135,7 @@ def _send_via_bulksms(
     params = {
         "user": user,
         "password": password,
-        "mobile": recipient,
+        "mobile": _bulksms_mobile(recipient),
         "message": _bulksms_safe_message(body),
         "sender": sender,
         "type": "3",  # transactional

@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.common.csv_export import csv_response, fmt_date, wants_csv
+from apps.common.pagination import ClampedPagination
 
 from .models import Enrollment, Student, StudentDocument, StudentRemark
 from .permissions import (
@@ -32,6 +33,9 @@ from .services import (
     graduate_batch, promote_batch, reactivate_student,
     provision_student_portal_credentials,
     sync_student_placement_from_enrollment, transfer_enrollment,
+)
+from .services_history import (
+    history_rows, student_history, visible_categories,
 )
 from .services_handbook import send_handbook_email
 from .services_idcard import render_id_card
@@ -463,6 +467,31 @@ class StudentStatusHistoryView(APIView):
         self.check_object_permissions(request, student)
         qs = student.status_changes.select_related("created_by")
         return Response(StudentStatusChangeSerializer(qs, many=True).data)
+
+
+class StudentHistoryView(APIView):
+    """Everything changed on a student (details, documents, enrolments,
+    fees, certificates), newest first. `?category=` narrows it; a section
+    the viewer cannot open is left out."""
+
+    permission_classes = [IsAuthenticated, StudentAccessPolicy]
+
+    def get(self, request, pk):
+        try:
+            student = Student.objects.get(pk=pk)
+        except Student.DoesNotExist as e:
+            raise Http404 from e
+        self.check_object_permissions(request, student)
+        entries = student_history(
+            student, request.user,
+            category=request.query_params.get("category") or None,
+        )
+        paginator = ClampedPagination()
+        page = paginator.paginate_queryset(entries, request, view=self)
+        response = paginator.get_paginated_response(
+            history_rows(page, student, request.user))
+        response.data["categories"] = visible_categories(request.user)
+        return response
 
 
 # --- Enrollments -------------------------------------------------------

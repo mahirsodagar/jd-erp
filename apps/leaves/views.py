@@ -681,6 +681,14 @@ class LeaveReportSummaryView(APIView):
             qs = qs.filter(leave_type_id=v)
         if v := params.get("status"):
             qs = qs.filter(status=v)
+        # Every word must match, so "asha rao" finds first + family name.
+        for word in (params.get("search") or "").split():
+            qs = qs.filter(
+                Q(employee__first_name__icontains=word)
+                | Q(employee__middle_name__icontains=word)
+                | Q(employee__family_name__icontains=word)
+                | Q(employee__emp_code__icontains=word)
+            )
 
         if (params.get("output") or "").lower() == "csv":
             return self._csv(qs)

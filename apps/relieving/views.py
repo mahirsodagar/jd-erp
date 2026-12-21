@@ -271,6 +271,8 @@ class RelievingDecideView(APIView):
             notifications.notify_rejected(app)
         elif app.status == RelievingApplication.Status.COMPLETED:
             notifications.notify_completed(app)
+        else:
+            notifications.bell_next_approver(app)
         return Response(RelievingApplicationSerializer(_full(pk)).data)
 
 

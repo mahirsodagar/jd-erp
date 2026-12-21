@@ -46,6 +46,17 @@ class SendInstituteFollowsProgramTests(TestCase):
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual(send.call_args.kwargs["institute_key"], "JDSD")
 
+    def test_jdift_fee_link_is_refused_as_paid_at_the_college(self):
+        jdift = Institute.objects.create(name="JD Institute", code="JDIFT")
+        lead = self._lead(Program.objects.create(
+            name="Diploma", code="DIP", institute=jdift))
+        with patch("apps.leads.send_links.send_fee_link") as send:
+            r = self._client().post(
+                reverse("lead-send-fee-link", args=[lead.pk]))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("at the college", r.json()["detail"])
+        send.assert_not_called()
+
     def test_application_link_uses_the_programs_institute(self):
         lead = self._lead(self.program)
         with patch("apps.leads.send_links.send_application_link",

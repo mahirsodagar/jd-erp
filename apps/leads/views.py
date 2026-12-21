@@ -690,15 +690,22 @@ class LeadSendFeeLinkView(_SendLinkBase):
     required_perm = "leads.send.fee_link"
 
     def post(self, request, pk):
-        from .send_links import lead_institute_key, send_fee_link
+        from .send_links import (
+            FEE_AT_COLLEGE_INSTITUTES, lead_institute_key, send_fee_link,
+        )
 
         lead, err = self._resolve(request, pk)
         if err:
             return err
 
         try:
+            institute_key = lead_institute_key(lead)
+            if institute_key in FEE_AT_COLLEGE_INSTITUTES:
+                raise ValueError(
+                    "The application fee for this institute is paid at the "
+                    "college. Record it on the lead instead.")
             result = send_fee_link(
-                lead=lead, institute_key=lead_institute_key(lead),
+                lead=lead, institute_key=institute_key,
                 actor=request.user,
             )
         except ValueError as e:

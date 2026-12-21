@@ -652,7 +652,7 @@ _TRIGGERS: list[Trigger] = [
         key="student_leaves.applied.email", group="student_leaves",
         label="Student leave applied — to mentor",
         description="A student applies for leave from the portal.",
-        recipients="To the batch mentor; CC module mentor, the student's CC list, the student and the campus leave inbox. Reply-To: the student.",
+        recipients="To the batch mentor; CC module mentor, the student's CC list and the student. Reply-To: the student.",
         variables=_vars(STUDENT_VARS, PROGRAM_VARS, [
             Var("Leave_Start_Date", "Leave from", "02-12-2026", required=True),
             Var("Leave_End_Date", "Leave to", "03-12-2026", required=True),
@@ -665,7 +665,7 @@ _TRIGGERS: list[Trigger] = [
         key="student_leaves.accepted.email", group="student_leaves",
         label="Student leave approved — to student",
         description="A mentor approves a student's leave.",
-        recipients="To the student; CC the campus leave inbox. Reply-To: the batch mentor.",
+        recipients="To the student. Reply-To: the batch mentor.",
         variables=_vars(STUDENT_VARS, PROGRAM_VARS, [
             Var("Leave_Start_Date", "Leave from", "02-12-2026", required=True),
             Var("Leave_End_Date", "Leave to", "03-12-2026", required=True),

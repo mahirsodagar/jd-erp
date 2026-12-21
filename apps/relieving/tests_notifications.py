@@ -1,5 +1,6 @@
 """Relieving emails go out on apply, reject and completion (legacy parity);
-the experience letter goes out from HR's own button."""
+the experience letter goes out from HR's own button. The bell tells each
+approver when it is their turn and HR when a letter is waiting."""
 
 from datetime import date
 from unittest.mock import patch
@@ -11,6 +12,7 @@ from rest_framework.test import APIClient
 
 from apps.employees.models import Department, Designation, Employee
 from apps.master.models import Campus, City, Institute, State
+from apps.notifications.models import InAppNotification
 from apps.notifications.models import NotificationDispatchLog as Log
 from apps.relieving import services
 from apps.relieving.models import RelievingApplication
@@ -18,6 +20,7 @@ from apps.relieving.notifications import (
     TPL_APPLICATION, TPL_APPROVED, TPL_EXPERIENCE_LETTER, TPL_REJECTED,
     TPL_RELIEVING_LETTER,
 )
+from apps.roles.models import Permission, Role
 
 User = get_user_model()
 
@@ -221,3 +224,63 @@ class RelievingEmailTests(TestCase):
         log = Log.objects.get(template_key=TPL_APPLICATION)
         self.assertEqual(log.status, Log.Status.FAILED)
         self.assertIn("SMTPServerDisconnected", log.error)
+
+    # --- Bell -----------------------------------------------------------
+
+    def _bells(self, user):
+        return list(InAppNotification.objects.filter(recipient=user)
+                    .order_by("pk").values_list("title", "link"))
+
+    def test_bell_reaches_each_approver_on_their_turn(self):
+        logins = [m.user_account for m in self.mgrs]
+        pk = self._submit()
+        self.assertEqual([len(self._bells(u)) for u in logins], [1, 0, 0, 0])
+        title, link = self._bells(logins[0])[0]
+        self.assertIn("needs your approval", title)
+        self.assertEqual(link, "/hr/relieving/dashboard")
+
+        self._decide(pk, 1, "APPROVED")
+        self.assertEqual([len(self._bells(u)) for u in logins], [1, 1, 0, 0])
+        for level in (2, 3, 4):
+            self._decide(pk, level, "APPROVED")
+        self.assertEqual([len(self._bells(u)) for u in logins], [1, 1, 1, 1])
+
+    def test_bell_tells_the_applicant_the_outcome(self):
+        self.emp.user_account = User.objects.create_user("emp1", "e1@x.com", "x")
+        self.emp.save(update_fields=["user_account"])
+
+        self._decide(self._submit(), 1, "REJECTED", "Notice period not served.")
+        self.assertEqual(self._bells(self.emp.user_account),
+                         [("Relieving application rejected", "/hr/relieving")])
+        self.assertEqual(self._bells(self.mgrs[1].user_account), [])
+
+        self._complete("PART_TIME")
+        self.assertEqual(self._bells(self.emp.user_account)[-1][0],
+                         "Full-time to Part-time application approved")
+
+    def test_bell_tells_hr_the_experience_letter_is_waiting(self):
+        def login(name, *keys):
+            role = Role.objects.create(name=name)
+            for key in keys:
+                role.permissions.add(Permission.objects.get_or_create(
+                    key=key, defaults={"label": key, "module": "hr"})[0])
+            user = User.objects.create_user(name, f"{name}@x.com", "x")
+            user.roles.add(role)
+            return user
+
+        hr = login("hr1", "hr.relieving.finalize", "hr.relieving.view_all")
+        # Can send but cannot open this application: no dead-end bell.
+        blind = login("hr2", "hr.relieving.finalize")
+        self._complete("PART_TIME")
+        self.assertEqual(self._bells(hr), [])
+
+        self._complete()
+        (title, link), = self._bells(hr)
+        self.assertIn("Experience letter to send", title)
+        self.assertEqual(link, "/hr/relieving/dashboard?status=COMPLETED")
+        self.assertEqual(self._bells(blind), [])
+        self.assertEqual(self._bells(self.admin), [])
+
+    def test_experience_letter_bell_falls_back_to_superusers(self):
+        self._complete()
+        self.assertEqual(len(self._bells(self.admin)), 1)

@@ -27,6 +27,11 @@ from .models import Lead, LeadCommunication
 
 logger = logging.getLogger("apps.leads")
 
+#: Institutes whose application fee is paid at the college and recorded by
+#: the counsellor: no fee link is sent (client, 2026-12-21). Links sent
+#: before that still work, so the payment routes stay in place.
+FEE_AT_COLLEGE_INSTITUTES = {"JDIFT"}
+
 
 # --- Dispatch-status helpers ------------------------------------------------
 
