@@ -421,6 +421,7 @@ CATALOGUE = [
     ("academics", "academics.alumni.view_all", "See every alumni record"),
     ("academics", "academics.alumni.view_all_campuses", "See alumni from every campus, not just mine"),
     ("academics", "academics.alumni.edit", "Edit any alumni record"),
+    ("academics", "academics.alumni.old_records", "Search old alumni records of the old ERP"),
 
     # Module G.4 — Online Tests
     ("academics", "academics.test.view", "See tests"),

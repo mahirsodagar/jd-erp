@@ -696,7 +696,11 @@ class TimeSlotListCreateView(_ListCreateBase):
     def get(self, request):
         # `academic_year` used to be a filter here; slots are shared
         # across years now, so the param is accepted and ignored.
-        qs = TimeSlot.objects.all()
+        # `?campus=` gives that campus's slots plus the old ones that
+        # have no campus (offered everywhere).
+        qs = TimeSlot.objects.select_related("campus")
+        if v := request.query_params.get("campus"):
+            qs = qs.filter(Q(campus_id=v) | Q(campus__isnull=True))
         if request.query_params.get("active") == "1":
             qs = qs.filter(is_active=True)
         return Response(TimeSlotSerializer(qs, many=True).data)

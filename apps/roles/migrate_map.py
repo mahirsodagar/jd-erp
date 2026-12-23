@@ -195,6 +195,10 @@ RULES: dict[str, tuple[str, ...]] = {
         "academics.certificate.view_all",
     ),
     "academics.alumni.view_all_campuses": ("academics.alumni.view_all",),
+    # Old Alumni (2026-12-23) searches the old ERP's old_data_dump; the
+    # legacy page sat in the Alumni menu, so whoever reads every alumni
+    # record gets it.
+    "academics.alumni.old_records": ("academics.alumni.view_all",),
     # Marks had no campus scope at all until 2026-11-27; keep the
     # institute-wide roles institute-wide, scope everyone else.
     "academics.marks.view_all_campuses": (

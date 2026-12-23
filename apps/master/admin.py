@@ -26,8 +26,8 @@ class ClassroomAdmin(admin.ModelAdmin):
 
 @admin.register(TimeSlot)
 class TimeSlotAdmin(admin.ModelAdmin):
-    list_display = ("label", "start_time", "end_time", "is_active", "sort_order")
-    list_filter = ("is_active",)
+    list_display = ("label", "campus", "start_time", "end_time", "is_active", "sort_order")
+    list_filter = ("is_active", "campus")
     search_fields = ("label",)
 
 

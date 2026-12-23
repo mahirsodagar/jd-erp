@@ -340,13 +340,33 @@ class ClassroomSerializer(serializers.ModelSerializer):
 
 
 class TimeSlotSerializer(serializers.ModelSerializer):
+    campus_name = serializers.CharField(source="campus.name", read_only=True,
+                                        default="")
+
     class Meta:
         model = TimeSlot
-        fields = ["id", "label", "start_time", "end_time",
-                  "is_active", "sort_order"]
-        read_only_fields = ["id"]
+        fields = ["id", "label", "campus", "campus_name", "start_time",
+                  "end_time", "is_active", "sort_order"]
+        read_only_fields = ["id", "campus_name"]
+        # The model's UniqueConstraints carry a condition DRF can't
+        # turn into validators; `validate` checks the label instead.
+        validators = []
 
     def validate(self, attrs):
+        # A new slot must name its campus. Old slots without one may
+        # still be edited (e.g. deactivated) without picking one.
+        if self.instance is None and not attrs.get("campus"):
+            raise serializers.ValidationError({"campus": "Pick a campus."})
+        label = attrs.get("label", getattr(self.instance, "label", ""))
+        campus = (attrs["campus"] if "campus" in attrs
+                  else getattr(self.instance, "campus", None))
+        clash = TimeSlot.objects.filter(label__iexact=label.strip(), campus=campus)
+        if self.instance is not None:
+            clash = clash.exclude(pk=self.instance.pk)
+        if clash.exists():
+            raise serializers.ValidationError(
+                {"label": "This campus already has a time slot with this label."}
+            )
         start = attrs.get("start_time") or getattr(self.instance, "start_time", None)
         end = attrs.get("end_time") or getattr(self.instance, "end_time", None)
         if start and end and end <= start:

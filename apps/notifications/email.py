@@ -144,6 +144,31 @@ def send_email(
 
     try:
         sent = msg.send(fail_silently=False)
-        return bool(sent), f"sent={sent}"
     except Exception as e:
         return False, f"{type(e).__name__}: {e}"
+    if off := mail_switched_off():
+        # The console/file/dummy backends "send" by printing or dropping
+        # the mail and report 1 sent. Logging that as SENT made HR's
+        # "Send experience letter" look delivered on a server whose mail
+        # was still switched off (client VPS before cutover, 2026-12-23).
+        return False, off
+    return bool(sent), f"sent={sent}"
+
+
+# Backends that accept a mail without delivering it anywhere. locmem is
+# left out on purpose: tests use it and read `mail.outbox`.
+_NON_DELIVERING_BACKENDS = {
+    "django.core.mail.backends.console.EmailBackend": "printed to the server log",
+    "django.core.mail.backends.filebased.EmailBackend": "written to a file",
+    "django.core.mail.backends.dummy.EmailBackend": "dropped",
+}
+
+
+def mail_switched_off() -> str:
+    """Why outgoing mail is not really delivered on this server, or ""."""
+    how = _NON_DELIVERING_BACKENDS.get(getattr(settings, "EMAIL_BACKEND", ""))
+    if not how:
+        return ""
+    return (f"Email is switched off on this server (EMAIL_BACKEND in .env), "
+            f"so the mail was {how}, not sent. Remove the EMAIL_BACKEND line "
+            f"and set ZEPTOMAIL_SMTP_TOKEN to turn mail on.")

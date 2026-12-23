@@ -39,7 +39,9 @@ def time_slots(ctx):
     """One slot here per start and end time; the old list repeats them."""
     table = "timetable_slots"
     known, have = ctx.map(table), {}
-    for o in TimeSlot.objects.order_by("-is_active", "id"):
+    # Old slots carry no campus (offered everywhere); never reuse a
+    # campus's own slot, or another centre's timetable would book it.
+    for o in TimeSlot.objects.filter(campus__isnull=True).order_by("-is_active", "id"):
         have.setdefault((o.start_time, o.end_time), o)
     labels = Unique(TimeSlot.objects.values_list("label", flat=True))
     used = {num(r["s"]) for r in rows("SELECT DISTINCT slot_id AS s FROM timetable_pub")}

@@ -318,6 +318,13 @@ class BulkDeleteScheduleView(APIView):
 
 # --- Bulk weekly publish ----------------------------------------------
 
+def _wrong_campus_slots(batch, time_slots):
+    """Labels of slots that belong to a campus other than the batch's.
+    Slots with no campus (made before 2026-12-23) fit everywhere."""
+    return sorted(t.label for t in time_slots
+                  if t.campus_id and t.campus_id != batch.campus_id)
+
+
 class BulkWeeklyPublishView(APIView):
     # Not `ScheduleAccess`: that gates POST on `schedule.add`, and
     # publishing has its own key.
@@ -342,6 +349,9 @@ class BulkWeeklyPublishView(APIView):
                 Employee.DoesNotExist, TimeSlot.DoesNotExist,
                 Classroom.DoesNotExist) as e:
             return Response({"detail": f"Master id not found: {e}"},
+                            status=http.HTTP_400_BAD_REQUEST)
+        if _wrong_campus_slots(batch, [time_slot]):
+            return Response({"time_slot": "This time slot belongs to another campus."},
                             status=http.HTTP_400_BAD_REQUEST)
 
         result = bulk_publish_weekly(
@@ -408,6 +418,10 @@ class WeeklyGridPublishView(APIView):
             missing.append(f"time_slots: {sorted(time_slot_ids - time_slots.keys())}")
         if missing:
             return Response({"detail": "Unknown master ids: " + "; ".join(missing)},
+                            status=http.HTTP_400_BAD_REQUEST)
+        if wrong := _wrong_campus_slots(batch, time_slots.values()):
+            return Response({"detail": "These time slots belong to another campus: "
+                                       + ", ".join(wrong)},
                             status=http.HTTP_400_BAD_REQUEST)
 
         def _resolve(cell):

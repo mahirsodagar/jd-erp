@@ -649,11 +649,21 @@ class Classroom(models.Model):
 class TimeSlot(models.Model):
     """Reusable time blocks for scheduling, shared across academic
     years. They were per-year until 2026-11-23; the client did not want
-    to re-create the same slots every year, and the timetable pages
-    now offer every active slot regardless of the year picked."""
+    to re-create the same slots every year.
 
-    label = models.CharField(max_length=40, unique=True,
+    Since 2026-12-23 each slot belongs to a campus, and Publish
+    Timetable offers only the picked campus's slots. A slot with no
+    campus (those made before then) is offered at every campus until
+    someone assigns it one."""
+
+    label = models.CharField(max_length=40,
                              help_text="e.g. Slot 1, Forenoon")
+    campus = models.ForeignKey(
+        "master.Campus", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="time_slots",
+        help_text="Blank = offered at every campus (slots made before "
+                  "time slots were per campus).",
+    )
     start_time = models.TimeField()
     end_time = models.TimeField()
     is_active = models.BooleanField(default=True)
@@ -661,6 +671,15 @@ class TimeSlot(models.Model):
 
     class Meta:
         ordering = ("sort_order", "start_time")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("campus", "label"), name="timeslot_label_per_campus",
+            ),
+            models.UniqueConstraint(
+                fields=("label",), condition=models.Q(campus__isnull=True),
+                name="timeslot_label_unique_no_campus",
+            ),
+        ]
 
     def __str__(self):
         # `start_time` / `end_time` may be a `datetime.time` (loaded
