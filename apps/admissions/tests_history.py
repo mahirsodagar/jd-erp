@@ -1,9 +1,12 @@
 """Student change history: who is recorded, what is shown, to whom."""
 
 from datetime import date, timedelta
+from importlib import import_module
 
 from auditlog.models import LogEntry
+from django.apps import apps
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
@@ -140,12 +143,45 @@ class StudentHistoryTests(TestCase):
         self.assertTrue(change["hidden"])
         self.assertNotIn("Ravi", str(data))
 
-    def test_portal_password_is_never_shown(self):
+    def test_portal_password_is_never_logged(self):
+        before = LogEntry.objects.count()
         self.student.portal_password = "Secret#123"
         self.student.save()
+        self.assertEqual(LogEntry.objects.count(), before)
+        self.student.student_name = "Renamed"
+        self.student.portal_password = "Secret#456"
+        self.student.save()
+        entry = LogEntry.objects.get_for_object(self.student).first()
+        self.assertIn("student_name", entry.changes)
+        self.assertNotIn("portal_password", entry.changes)
+        # The readable copy staff rely on is untouched.
+        self.student.refresh_from_db()
+        self.assertEqual(self.student.portal_password, "Secret#456")
+
+    def test_old_logged_passwords_are_removed_by_the_migration(self):
+        rows = [
+            (self.student, "portal_password"), (self.admin, "visible_password"),
+        ]
+        entries = []
+        for obj, field in rows:
+            entry = LogEntry.objects.get_for_object(obj).first()
+            entry.action = LogEntry.Action.UPDATE
+            entry.changes = {field: ["Old#1", "New#2"], "email": ["a", "b"]}
+            entry.save()
+            entries.append((entry, field))
+        migration = import_module(
+            "apps.admissions.migrations.0020_scrub_logged_passwords")
+        for _ in range(2):  # safe to run again
+            migration.scrub(apps, connection.schema_editor())
+        for entry, field in entries:
+            entry.refresh_from_db()
+            self.assertEqual(entry.changes, {
+                field: ["[removed]", "[removed]"], "email": ["a", "b"]})
         data = self._history()
-        self.assertNotIn("Secret#123", str(data))
-        self.assertTrue(data["results"][0]["changes"][0]["hidden"])
+        self.assertNotIn("New#2", str(data))
+        hidden = {c["field"]: c["hidden"]
+                  for c in data["results"][0]["changes"]}
+        self.assertTrue(hidden["portal_password"])
 
     def test_other_campus_staff_refused(self):
         user = self._staff()

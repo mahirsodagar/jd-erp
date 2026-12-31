@@ -9,6 +9,7 @@ class AdmissionsConfig(AppConfig):
     def ready(self):
         from auditlog.registry import auditlog
         from .models import Enrollment, Student, StudentDocument
-        auditlog.register(Student)
+        # portal_password is the plaintext copy — never into the audit table.
+        auditlog.register(Student, exclude_fields=["portal_password"])
         auditlog.register(StudentDocument)
         auditlog.register(Enrollment)

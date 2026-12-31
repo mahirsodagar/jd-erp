@@ -76,7 +76,8 @@ ACTOR_FIELDS = (
 )
 
 SENSITIVE_FIELDS = frozenset(StudentDetailSerializer.SENSITIVE_FIELDS)
-#: Never shown to anyone; the log holds it in plain text.
+#: Never shown to anyone. No longer logged; rows from before that keep the
+#: field name with its value removed (admissions.0020).
 SECRET_FIELDS = frozenset({"portal_password"})
 
 FIELD_LABELS = {

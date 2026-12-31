@@ -198,6 +198,8 @@ PY
 tail -1 "$EXP/uploads_check.txt"
 chown -R root:www-data "$STAGE"
 chmod -R u=rwX,g=rX,o= "$STAGE"
+# the import tool (www-data) writes its reports here
+if [[ -d $STAGE/reports ]]; then chown -R www-data:www-data "$STAGE/reports"; fi
 
 # -----------------------------------------------------------------------------
 step "6/6 summary"
