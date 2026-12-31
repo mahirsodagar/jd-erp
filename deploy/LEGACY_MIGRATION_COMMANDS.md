@@ -1,7 +1,7 @@
 # JD ERP – Legacy data migration: steps for the call
 
 For: JD Institute IT (the person with root on the new VPS and the cPanel login of the legacy ERP). Version 6, 2026-12-15.
-You run the steps on a screen-share with Mahir, as in the setup session. Script: `legacy-fetch.sh` (Mahir places it on the VPS in `/home/mahir/deploy/`).
+You run the steps on a screen-share with Mahir, as in the setup session. Script: `legacy-fetch.sh`. Since 2026-12-31 it does **not** run as root: install it once with `legacy-fetch-setup.sh`, then run `sudo -u legacyfetch /usr/local/sbin/legacy-fetch`. It uses the system user `legacyfetch` and a MySQL account of the same name that is limited to `dkul_legacy`.
 
 ## 1. The rule: the legacy system is only read, never changed
 
@@ -58,7 +58,7 @@ If the call drops, log in again and run `tmux attach -t legacy`.
 
 ### 4.2 Start the copy
 ```
-bash /home/mahir/deploy/legacy-fetch.sh
+sudo -u legacyfetch /usr/local/sbin/legacy-fetch
 ```
 It asks once: **cPanel password for jediiians007**. Nothing appears on screen while you type; press Enter.
 
@@ -74,14 +74,14 @@ It asks once: **cPanel password for jediiians007**. Nothing appears on screen wh
 
 ### 4.3 While the files copy: compare row counts in phpMyAdmin (about 5 min)
 
-1. Mahir sends you a query in the chat. It only names tables and contains no personal data.
+1. Mahir sends you the query printed by `sudo -u legacyfetch /usr/local/sbin/legacy-fetch query`. It only names tables and contains no personal data.
 2. *cPanel → Databases → phpMyAdmin* → in the left panel click **jediiians007_dkul_erp**.
 3. Top menu → **SQL** tab → paste the query into the box → **Go** (bottom right).
 4. Above the result table, tick **Show all**, so that all ~110 rows are shown and not just 25.
 5. Below the result table, under **Query results operations**, click **Copy to clipboard**.
 6. On the VPS, open a second tmux window with **Ctrl-b**, then **c**. Run:
    ```
-   bash /home/mahir/deploy/legacy-fetch.sh compare
+   sudo -u legacyfetch /usr/local/sbin/legacy-fetch compare
    ```
    Paste, press **Enter**, then **Ctrl-d**.
 7. Expected: `differences: 0`. A few differences on busy tables (leads, attendance) are normal. They only mean staff saved new records after the backup; the copy is refreshed at cutover.
@@ -93,9 +93,9 @@ In phpMyAdmin, use only the **SQL** tab with Mahir's query. Do not use *Empty*, 
 Nothing to do. Next time, run `tmux attach -t legacy` to see the result. If the script stopped, run the same command from 4.2 again. Files already copied are skipped.
 
 ### What Session 1 changes – on the VPS only
-- `/var/www/jd-erp-legacy/` holds the files and the backup. Owner is `root:www-data`; nginx does not serve this folder.
+- `/var/www/jd-erp-legacy/` holds the files and the backup. `export` and `uploads` belong to `legacyfetch`, `reports` to `www-data`; nginx does not serve this folder.
 - A database `dkul_legacy` holds the copy of the data. The app user only gets SELECT on it.
-- One line `LEGACY_DATABASE_URL=...` is added to `/var/www/jd-erp/.env`.
+- `/var/www/jd-erp/.env` needs the line `LEGACY_DATABASE_URL=...`. The first version of the script added it; the current one never touches `.env`.
 - The ERP database `jd_erp_db` and the running ERP are not touched.
 
 ## 5. Table structure for the mapping work (no data)
@@ -122,7 +122,8 @@ It only reads the copy on the VPS; the legacy server is not contacted. Because t
 3. Delete the file from your computer's Downloads folder.
 4. On the VPS:
    ```
-   DB_FILE_PROVIDED=yes bash /home/mahir/deploy/legacy-fetch.sh
+   chown legacyfetch:www-data /var/www/jd-erp-legacy/export/legacy_dkul_erp.sql.gz
+   sudo -u legacyfetch /usr/local/sbin/legacy-fetch db-file
    ```
 
 ## 6b. Masters and staff from the old Django server (can be done now)
@@ -157,7 +158,7 @@ The expected counts are 8 campuses, 60 programs, 53 program years, 21 department
 
 Everything happens on the VPS. Every rehearsal starts from an empty ERP database: the test data there today is removed and **never** kept.
 ```
-bash /home/mahir/deploy/legacy-fetch.sh          # refresh the copy (minutes – only changes)
+sudo -u legacyfetch /usr/local/sbin/legacy-fetch   # refresh the copy (minutes – only changes)
 
 deploy-jd-erp                                    # latest code
 
@@ -204,7 +205,7 @@ systemctl start jd-erp.service
 ```
 Every later refresh (as often as you like, and on the final day after staff stop entering data in the old ERP):
 ```bash
-bash /home/mahir/deploy/legacy-fetch.sh          # fresh copy; only new or changed files are downloaded
+sudo -u legacyfetch /usr/local/sbin/legacy-fetch   # fresh copy; only new or changed files are downloaded
 systemctl stop jd-erp.service
 $A legacy_import all --dry-run --report-dir $R   # trial
 $A legacy_import all --report-dir $R

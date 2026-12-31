@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-# JD ERP – legacy fetch (runs on the NEW VPS 200.97.178.229, as root)
+# JD ERP – legacy fetch (runs on the NEW VPS 200.97.178.229)
 #
 # READ-ONLY towards the legacy cPanel host (host.invalesco.com = 69.16.249.134):
 # nothing is written, uploaded, installed or changed there. It only
@@ -9,40 +9,57 @@
 #   * downloads the uploads folder over encrypted FTP (FTPS)
 # with the existing cPanel login of jediiians007. No SSH, no keys, no settings.
 #
-# Everything is saved on THIS VPS only:
+# Runs as the system user "legacyfetch", NOT as root. That user can write only to:
 #   /var/www/jd-erp-legacy/export/   database backup, row counts, logs
 #   /var/www/jd-erp-legacy/uploads/  copy of the uploads (~41 GB)
-#   database dkul_legacy             loaded from the backup, SELECT-only for jd_erp
-#   /var/www/jd-erp/.env             one line LEGACY_DATABASE_URL (import tool)
-# jd_erp_db (the ERP database) is NOT touched.
+#   MySQL database dkul_legacy       own MySQL account, no rights on jd_erp_db
+# It does not touch jd_erp_db, /var/www/jd-erp (.env included), the import
+# reports or anyone's home folder. It changes no owners and no MySQL grants.
+#
+# One-time setup by root: legacy-fetch-setup.sh
 #
 # Usage (inside tmux, so a dropped call does not stop the copy):
-#   tmux new -s legacy
-#   bash /home/mahir/deploy/legacy-fetch.sh            # full run, safe to re-run
-#   bash /home/mahir/deploy/legacy-fetch.sh compare    # paste phpMyAdmin counts
-#   DB_FILE_PROVIDED=yes bash ...legacy-fetch.sh       # database file came via the browser
+#   sudo -u legacyfetch /usr/local/sbin/legacy-fetch            # full run, safe to re-run
+#   sudo -u legacyfetch /usr/local/sbin/legacy-fetch query      # print the phpMyAdmin query
+#   sudo -u legacyfetch /usr/local/sbin/legacy-fetch compare    # paste phpMyAdmin counts
+#   sudo -u legacyfetch /usr/local/sbin/legacy-fetch db-file    # database file came via the browser
 # =============================================================================
 set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 027                                   # group www-data may read, others nothing
 
-HOST="${HOST:-host.invalesco.com}"          # name on the legacy host's certificate
-CP_USER="${CP_USER:-jediiians007}"
-LEGACY_SQL_DB="${LEGACY_SQL_DB:-jediiians007_dkul_erp}"
+RUN_USER=legacyfetch
+HOST=host.invalesco.com                     # name on the legacy host's certificate
+CP_USER=jediiians007
+LEGACY_SQL_DB=jediiians007_dkul_erp
 UPLOADS_PATH="public_html/dkul_erp/admin/uploads"   # relative to the FTP login folder
 STAGE=/var/www/jd-erp-legacy
 EXP=$STAGE/export
 LEGACY_DB=dkul_legacy
-APP_DB_USER=jd_erp
-ENV_FILE=/var/www/jd-erp/.env
-DEPLOY_USER=mahir
+MODE="${1:-full}"
 
-if [[ $EUID -ne 0 ]]; then echo "run as root"; exit 1; fi
+if [[ $(id -un) != "$RUN_USER" ]]; then
+  echo "run as $RUN_USER, not as $(id -un):  sudo -u $RUN_USER /usr/local/sbin/legacy-fetch"; exit 1
+fi
+case "$MODE" in full|query|compare|db-file) ;; *) echo "unknown option: $MODE"; exit 1;; esac
+for d in "$EXP" "$STAGE/uploads"; do
+  [[ -d $d && -w $d ]] || { echo "$d is missing or not writable - run legacy-fetch-setup.sh first"; exit 1; }
+done
+cd "$EXP"                                   # never work from the caller's folder
+# Socket login: MySQL checks the Linux user, so there is no password anywhere.
+db() { mysql --no-defaults --user="$RUN_USER" --protocol=socket --default-character-set=utf8mb4 "$@"; }
 step() { echo; echo "==================== $* ===================="; }
-mkdir -p "$EXP" "$STAGE/uploads"
 
 # -----------------------------------------------------------------------------
+# query mode: print the phpMyAdmin query
 # compare mode: paste the phpMyAdmin result, compare with the copy on the VPS
 # -----------------------------------------------------------------------------
-if [[ ${1:-} == compare ]]; then
+if [[ $MODE == query ]]; then
+  [[ -s $EXP/phpmyadmin_counts.sql ]] || { echo "run the full script first"; exit 1; }
+  cat "$EXP/phpmyadmin_counts.sql"
+  exit 0
+fi
+if [[ $MODE == compare ]]; then
   [[ -s $EXP/vps_counts.tsv ]] || { echo "run the full script first"; exit 1; }
   echo "Paste the phpMyAdmin result (Copy to clipboard), then press Enter and Ctrl-D:"
   awk '$NF ~ /^[0-9]+$/ && NF >= 2 {print $1"\t"$NF}' > "$EXP/legacy_counts.tsv"
@@ -65,8 +82,10 @@ for c in curl wget python3 mysql; do command -v $c >/dev/null || { echo "missing
 echo "free disk: $(df -h / | awk 'NR==2{print $4}') (about 45 GB needed)"
 getent hosts "$HOST" >/dev/null || { echo "cannot resolve $HOST"; exit 1; }
 
-TMPH=$(mktemp -d /root/.legacy-fetch.XXXXXX)          # netrc + cookies, deleted on exit
-chmod 700 "$TMPH"
+db -e 'SELECT 1' >/dev/null || { echo "MySQL login as $RUN_USER failed - run legacy-fetch-setup.sh first"; exit 1; }
+
+TMPH=$(mktemp -d /dev/shm/legacy-fetch.XXXXXX)        # netrc + cookies: memory only, mode 700, deleted on exit
+export HOME=$TMPH                                     # no personal .curlrc / .wgetrc is read
 cleanup() {
   if [[ -n ${TOKEN:-} ]]; then curl -s -o /dev/null -b "$TMPH/cookies" "https://$HOST:2083$TOKEN/logout/" || true; fi
   rm -rf "$TMPH"; unset P
@@ -91,7 +110,7 @@ curl -s --ssl-reqd --netrc-file "$TMPH/.netrc" --list-only "ftp://$HOST/public_h
 # -----------------------------------------------------------------------------
 step "1/6 database backup (cPanel 'Download a MySQL Database Backup')"
 # -----------------------------------------------------------------------------
-if [[ ${DB_FILE_PROVIDED:-no} == yes ]]; then
+if [[ $MODE == db-file ]]; then
   # Fallback: the file was downloaded in the browser and copied to the VPS as
   # $EXP/legacy_dkul_erp.sql.gz (see the command sheet).
   [[ -s $EXP/legacy_dkul_erp.sql.gz ]] || { echo "put the browser download at $EXP/legacy_dkul_erp.sql.gz first"; exit 1; }
@@ -102,7 +121,7 @@ else
 LOGIN=$(printf '%s' "$P" | curl -s -c "$TMPH/cookies" \
   --data-urlencode "user=$CP_USER" --data-urlencode "pass@-" \
   "https://$HOST:2083/login/?login_only=1")
-TOKEN=$(printf '%s' "$LOGIN" | python3 -c 'import json,sys
+TOKEN=$(printf '%s' "$LOGIN" | python3 -I -c 'import json,sys
 try: print(json.load(sys.stdin).get("security_token",""))
 except Exception: print("")')
 if [[ -z $TOKEN ]]; then
@@ -130,43 +149,38 @@ fi
 # -----------------------------------------------------------------------------
 step "2/6 load backup into $LEGACY_DB (on this VPS)"
 # -----------------------------------------------------------------------------
-mysql -e "DROP DATABASE IF EXISTS \`$LEGACY_DB\`;
-          CREATE DATABASE \`$LEGACY_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+db -e "DROP DATABASE IF EXISTS \`$LEGACY_DB\`;
+       CREATE DATABASE \`$LEGACY_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 # MariaDB -> MySQL 8: drop the MariaDB 'sandbox' header line and view/trigger
 # DEFINERs naming the cPanel user (which does not exist here).
 zcat "$EXP/legacy_dkul_erp.sql.gz" \
   | sed -e '/enable the sandbox mode/d' -e 's/DEFINER=`[^`]*`@`[^`]*`//g' \
-  | mysql "$LEGACY_DB"
-mysql -e "GRANT SELECT ON \`$LEGACY_DB\`.* TO '$APP_DB_USER'@'localhost';"
-if ! grep -q '^LEGACY_DATABASE_URL=' "$ENV_FILE"; then
-  echo "LEGACY_DATABASE_URL=mysql://$APP_DB_USER:$(cat /root/jd-erp/db.pass)@127.0.0.1:3306/$LEGACY_DB" >> "$ENV_FILE"
-  echo "added LEGACY_DATABASE_URL to $ENV_FILE (used by the import tool only)"
-fi
+  | db "$LEGACY_DB"
+# The app user's SELECT right on this database was granted once by root and
+# survives the reload, so nothing is granted here.
 
 # -----------------------------------------------------------------------------
 step "3/6 row counts of the copy + query for phpMyAdmin"
 # -----------------------------------------------------------------------------
-mysql -N -B "$LEGACY_DB" -e "SELECT table_name FROM information_schema.tables
+db -N -B "$LEGACY_DB" -e "SELECT table_name FROM information_schema.tables
   WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name" \
 | while read -r t; do
-    printf '%s\t%s\n' "$t" "$(mysql -N -B "$LEGACY_DB" -e "SELECT COUNT(*) FROM \`$t\`" </dev/null)"
+    printf '%s\t%s\n' "$t" "$(db -N -B "$LEGACY_DB" -e "SELECT COUNT(*) FROM \`$t\`" </dev/null)"
   done > "$EXP/vps_counts.tsv"
 echo "tables loaded: $(wc -l < "$EXP/vps_counts.tsv")"
-# The query only names tables; it holds no personal data. A copy goes to Mahir's
-# home folder so he can send it to you in the chat.
+# The query only names tables; it holds no personal data.
 awk -F'\t' 'BEGIN{ORS=""} {if (NR>1) print "\nUNION ALL "; print "SELECT '\''" $1 "'\'' AS t, COUNT(*) AS n FROM `" $1 "`"} END{print ";\n"}' \
   "$EXP/vps_counts.tsv" > "$EXP/phpmyadmin_counts.sql"
-install -o "$DEPLOY_USER" -g "$DEPLOY_USER" -m 644 "$EXP/phpmyadmin_counts.sql" "/home/$DEPLOY_USER/phpmyadmin_counts.sql"
-echo "query for phpMyAdmin written (Mahir sends it to you now). While the files copy:"
-echo "  run it in phpMyAdmin, then in a second tmux window (Ctrl-b c):"
-echo "  bash /home/mahir/deploy/legacy-fetch.sh compare"
+echo "While the files copy, in a second tmux window (Ctrl-b c):"
+echo "  sudo -u $RUN_USER /usr/local/sbin/legacy-fetch query      then run what it prints in phpMyAdmin"
+echo "  sudo -u $RUN_USER /usr/local/sbin/legacy-fetch compare    then paste the result"
 
 # -----------------------------------------------------------------------------
 step "4/6 copy uploads over FTPS (long – about 41 GB the first time)"
 # -----------------------------------------------------------------------------
 # -N: only files that are new or changed since the last run are downloaded.
 # .listing files (the server's own directory listings) are kept to check sizes.
-HOME=$TMPH wget -r -N -l inf -nH --cut-dirs=4 --no-remove-listing \
+wget -r -N -l inf -nH --cut-dirs=4 --no-remove-listing \
   --secure-protocol=auto --tries=5 --waitretry=15 -nv \
   -P "$STAGE/uploads" -a "$EXP/wget.log" \
   "ftps://$HOST/$UPLOADS_PATH/" &
@@ -180,7 +194,7 @@ wait $WPID || { echo "wget stopped with errors – see $EXP/wget.log, then re-ru
 # -----------------------------------------------------------------------------
 step "5/6 verify every file against the legacy server's own listing"
 # -----------------------------------------------------------------------------
-python3 - "$STAGE/uploads" > "$EXP/uploads_check.txt" <<'PY'
+python3 -I - "$STAGE/uploads" > "$EXP/uploads_check.txt" <<'PY'
 import os, sys
 root = sys.argv[1]; n = b = missing = wrong = 0
 for d, _, files in os.walk(root):
@@ -196,10 +210,6 @@ for d, _, files in os.walk(root):
 print(f'legacy files: {n}  bytes: {b}  missing: {missing}  size-different: {wrong}')
 PY
 tail -1 "$EXP/uploads_check.txt"
-chown -R root:www-data "$STAGE"
-chmod -R u=rwX,g=rX,o= "$STAGE"
-# the import tool (www-data) writes its reports here
-if [[ -d $STAGE/reports ]]; then chown -R www-data:www-data "$STAGE/reports"; fi
 
 # -----------------------------------------------------------------------------
 step "6/6 summary"
@@ -207,7 +217,7 @@ step "6/6 summary"
 echo "backup taken : $(cat "$EXP/backup_taken_at.txt")"
 echo "tables       : $(wc -l < "$EXP/vps_counts.tsv")"
 echo "uploads      : $(tail -1 "$EXP/uploads_check.txt")"
-echo "staging      : $(du -sh "$STAGE" | cut -f1) in $STAGE   free disk: $(df -h / | awk 'NR==2{print $4}')"
+echo "staging      : $(du -shc "$EXP" "$STAGE/uploads" | tail -1 | cut -f1) in $STAGE   free disk: $(df -h / | awk 'NR==2{print $4}')"
 echo "DONE. Nothing was written on the legacy host."
 grep -q 'missing: 0  size-different: 0' "$EXP/uploads_check.txt" \
   || { echo "Some files differ – re-run the script (only those are fetched again)"; exit 2; }
