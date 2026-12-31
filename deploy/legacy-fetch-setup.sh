@@ -36,10 +36,15 @@ mysql <<'SQL'
 CREATE USER IF NOT EXISTS 'legacyfetch'@'localhost' IDENTIFIED WITH auth_socket;
 REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'legacyfetch'@'localhost';
 GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX, REFERENCES,
-      LOCK TABLES, CREATE VIEW, SHOW VIEW, TRIGGER
+      LOCK TABLES, CREATE VIEW, SHOW VIEW
   ON `dkul\_legacy`.* TO 'legacyfetch'@'localhost';
 SQL
 mysql -e "SHOW GRANTS FOR 'legacyfetch'@'localhost'"
+# student_enroll belongs to the old ERP's enrolment form; the import never calls it.
+# The first copy was loaded by root, so it sits here with definer root@localhost.
+# Removed from this copy only; the old server and the backup file keep it, and
+# legacy-fetch no longer loads procedures.
+mysql -e 'DROP PROCEDURE IF EXISTS `dkul_legacy`.`student_enroll`'
 
 echo "== 3/5 folders"
 # the folder itself stays root-owned; others may pass through but not list it

@@ -151,10 +151,16 @@ step "2/6 load backup into $LEGACY_DB (on this VPS)"
 # -----------------------------------------------------------------------------
 db -e "DROP DATABASE IF EXISTS \`$LEGACY_DB\`;
        CREATE DATABASE \`$LEGACY_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-# MariaDB -> MySQL 8: drop the MariaDB 'sandbox' header line and view/trigger
+# Only tables, data and views are loaded. Stored procedures, functions and
+# triggers (student_enroll: used by the old ERP's enrolment form) are code of the
+# old ERP; the import never calls them. In the backup they are the only parts
+# between "DELIMITER ;;" and "DELIMITER ;".
+# MariaDB -> MySQL 8: also drop the MariaDB 'sandbox' header line and the view
 # DEFINERs naming the cPanel user (which does not exist here).
 zcat "$EXP/legacy_dkul_erp.sql.gz" \
-  | sed -e '/enable the sandbox mode/d' -e 's/DEFINER=`[^`]*`@`[^`]*`//g' \
+  | sed -E -e '/^DELIMITER ;;$/,/^DELIMITER ;$/d' \
+        -e '/^\/\*![0-9]+ DROP (PROCEDURE|FUNCTION|TRIGGER) IF EXISTS /d' \
+        -e '/enable the sandbox mode/d' -e 's/DEFINER=`[^`]*`@`[^`]*`//g' \
   | db "$LEGACY_DB"
 # The app user's SELECT right on this database was granted once by root and
 # survives the reload, so nothing is granted here.
