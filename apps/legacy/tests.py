@@ -439,6 +439,23 @@ class ImportTests(ImportCase):
         with self.assertRaises(SystemExit):
             self.run_import(command="legacy_reconcile")
 
+    def test_reconcile_names_the_installments(self):
+        self.run_import()
+        edited, gone = (Installment.objects.get(pk=LegacyMap.objects.get(
+            table="student_installment", legacy_id=k).new_id) for k in (1, 2))
+        was = edited.amount
+        edited.amount += 500
+        edited.save()
+        self.old("DELETE FROM student_installment WHERE installment_id=2")
+        out = StringIO()
+        with self.assertRaises(SystemExit):
+            call_command("legacy_reconcile", report_dir=str(self.tmp / "r"), stdout=out)
+        out = out.getvalue()
+        self.assertIn(f"old id 1: old {was:,.0f}, new {edited.amount:,.0f}, edited here", out)
+        self.assertIn(f"old id 2: deleted in the old ERP, still here: {gone.amount:,.0f}", out)
+        self.assertEqual(out.count("    application "), 2)
+        self.assertNotIn(edited.enrollment.student.student_name, out)
+
     def test_files(self):
         for folder, name, data in (("student_images", "1.jpg", b"\xff\xd8\xff\xe0 photo"),
                                    ("student_docs", "1_1.PDF", b"%PDF-1.4 x"),
@@ -892,6 +909,12 @@ class LeadTests(ImportCase):
         out = self.run_import(command="legacy_reconcile")
         self.assertIn("everything imported agrees", out)
         self.assertIn("Leads by status", out)
+        self.assertNotIn("    lead ", out)
+        Lead.objects.filter(pk=one.pk).update(status="interested")
+        out = StringIO()
+        with self.assertRaises(SystemExit):
+            call_command("legacy_reconcile", report_dir=str(self.tmp / "r"), stdout=out)
+        self.assertIn(f"    lead {one.pk}, old id 1: old active, new interested", out.getvalue())
 
     def test_second_import(self):
         self.run_import()

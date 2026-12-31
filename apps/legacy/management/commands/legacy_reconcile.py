@@ -7,9 +7,10 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
+from auditlog.models import LogEntry
 from django.conf import settings
 from django.core.management.base import BaseCommand
-from django.db.models import Count
+from django.db.models import Count, Max
 
 from apps.academics.models import AlumniRecord, AssignmentSubmission, Attendance, MarksEntry
 from apps.admissions.models import Enrollment
@@ -36,6 +37,10 @@ TABLES = (("emp_master", "pk_id"), ("users", "user_id"), ("batch_master", "batch
           ("task_master", "pkid"), ("admin_daily_report", "pkid"), ("awards_portfolio", "pkid"))
 
 
+#: Differing records named per check.
+SHOWN = 40
+
+
 class Command(BaseCommand):
     help = "Compare the imported data with the old database. Read-only."
 
@@ -54,6 +59,7 @@ class Command(BaseCommand):
         say(f"\n{'Money (Rs)':40}{'Old, all':>16}{'Old, imported':>16}{'New':>16}{'Diff':>8}")
         self.money("Installments", "student_installment", "installment_id", "installment_amount",
                    Installment.objects, lambda r: "")
+        self.installment_rows()
         self.money("Concessions", "student_concession", "pk_id", "concession_amount",
                    Concession.objects, lambda r: "")
         for label, table in (("Fee receipts", "feecollection"),
@@ -93,6 +99,32 @@ class Command(BaseCommand):
             self.bad += bool(diff)
             self.stdout.write(f"{label + k:40}{everything[k]:>16,.0f}{imported[k]:>16,.0f}"
                               f"{new[k]:>16,.0f}{diff:>8,.0f}")
+
+    def installment_rows(self):
+        """Names the installments behind a difference. No student names:
+        this output gets pasted into chats."""
+        old = {r["id"]: money(r["amount"]) for r in rows(
+            "SELECT installment_id AS id, installment_amount AS amount FROM student_installment")}
+        known = {pk: k for k, pk in self.ctx.map("student_installment").items()}
+        found = [i for i in Installment.objects.select_related("enrollment__student")
+                 .order_by("enrollment_id", "sequence")
+                 if i.pk in known and old.get(known[i.pk]) != i.amount]
+        ids = [i.pk for i in found]
+        edited = dict(LogEntry.objects.get_for_model(Installment).order_by()
+                      .filter(object_id__in=ids, action=LogEntry.Action.UPDATE)
+                      .values_list("object_id").annotate(m=Max("timestamp")))
+        receipts = Counter(FeeReceipt.objects.filter(installment__in=ids, status="ACTIVE")
+                           .values_list("installment_id", flat=True))
+        for i in found[:SHOWN]:
+            k = known[i.pk]
+            why = (f"old {old[k]:,.0f}, new {i.amount:,.0f}" if k in old
+                   else f"deleted in the old ERP, still here: {i.amount:,.0f}")
+            when = f", edited here {edited[i.pk]:%Y-%m-%d}" if i.pk in edited else ""
+            self.stdout.write(f"    application {i.enrollment.student.application_form_id}, "
+                              f"no. {i.sequence}, due {i.due_date}, old id {k}: {why}{when}, "
+                              f"{receipts[i.pk]} active receipt(s)")
+        if len(found) > SHOWN:
+            self.stdout.write(f"    ... and {len(found) - SHOWN} more")
 
     def attendance(self):
         ours = set(self.ctx.map("timetable_pub").values())
@@ -138,15 +170,21 @@ class Command(BaseCommand):
 
     def leads(self):
         known = self.ctx.map("leads")
-        old = Counter(str(leads.status(r)) for r in rows("SELECT pkid, lead_status_id FROM leads")
-                      if r["pkid"] in known)
+        was = {known[r["pkid"]]: (r["pkid"], str(leads.status(r))) for r in rows(
+            "SELECT pkid, lead_status_id FROM leads") if r["pkid"] in known}
         ids = set(known.values())
-        new = Counter(s for pk, s in Lead.objects.order_by().values_list("pk", "status")
-                      if pk in ids)
+        now = {pk: s for pk, s in Lead.objects.order_by().values_list("pk", "status")
+               if pk in ids}
+        old, new = Counter(s for _, s in was.values()), Counter(now.values())
         self.stdout.write(f"\n{'Leads by status':40}{'Old':>16}{'New':>16}{'Diff':>8}")
         for k in sorted(set(old) | set(new)):
             self.bad += old[k] != new[k]
             self.stdout.write(f"{k:40}{old[k]:>16,}{new[k]:>16,}{new[k] - old[k]:>8,}")
+        found = [(pk, k, s, now.get(pk)) for pk, (k, s) in sorted(was.items()) if now.get(pk) != s]
+        for pk, k, a, b in found[:SHOWN]:
+            self.stdout.write(f"    lead {pk}, old id {k}: old {a}, new {b or 'deleted here'}")
+        if len(found) > SHOWN:
+            self.stdout.write(f"    ... and {len(found) - SHOWN} more")
 
     def records(self):
         ctx, kinds = self.ctx, ("academic_hours", "non_academic_hours", "others_hours")
